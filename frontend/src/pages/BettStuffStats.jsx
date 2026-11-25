@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import BettSummaryBar from '../components/BettSummaryBar';
 import BettTagFilter from '../components/BettTagFilter';
+import DayBetsModal from '../components/DayBetsModal';
 import {
   allBettingWeeks,
   amountClass,
@@ -34,7 +35,7 @@ function goalValueClass(weekProfit, goalValue) {
   return 'bett-stats-amount-neutral';
 }
 
-function WeekRow({ week, rowsFor, goalValue }) {
+function WeekRow({ week, rowsFor, goalValue, onOpenDay }) {
   const dayProfits = week.map((d) => ({ ...d, profit: sumProfit(rowsFor(d.dateKey)) }));
   const weekProfit = dayProfits.reduce((total, d) => total + d.profit, 0);
 
@@ -49,11 +50,26 @@ function WeekRow({ week, rowsFor, goalValue }) {
           {formatMoneyShort(weekProfit)}
         </span>
       </div>
-      {dayProfits.map((d) => (
-        <div key={d.dateKey} className="bett-stats-cell bett-stats-cell-day">
+      {dayProfits.map((d) => {
+        const value = (
           <span className={`bett-stats-cell-value ${amountClass(d.profit)}`}>{formatMoneyShort(d.profit)}</span>
-        </div>
-      ))}
+        );
+        // A day with bets opens a pop-up listing them; an empty day does nothing.
+        return rowsFor(d.dateKey).length > 0 ? (
+          <button
+            key={d.dateKey}
+            type="button"
+            className="bett-stats-cell bett-stats-cell-day bett-stats-cell-clickable"
+            onClick={() => onOpenDay(d.dateKey)}
+          >
+            {value}
+          </button>
+        ) : (
+          <div key={d.dateKey} className="bett-stats-cell bett-stats-cell-day">
+            {value}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -71,6 +87,7 @@ function BettStuffStats() {
   const [sportFilter, setSportFilter] = useState([]);
   const [whenFilter, setWhenFilter] = useState([]);
   const [typeFilter, setTypeFilter] = useState([]);
+  const [openDay, setOpenDay] = useState(null);
 
   useEffect(() => {
     syncEntries();
@@ -150,7 +167,7 @@ function BettStuffStats() {
 
       <div className="bett-stats-weeks">
         {weeks.map((week) => (
-          <WeekRow key={week[0].dateKey} week={week} rowsFor={rowsFor} goalValue={goalValue} />
+          <WeekRow key={week[0].dateKey} week={week} rowsFor={rowsFor} goalValue={goalValue} onOpenDay={setOpenDay} />
         ))}
       </div>
 
@@ -165,6 +182,8 @@ function BettStuffStats() {
           onChange={(e) => handleGoalChange(e.target.value)}
         />
       </div>
+
+      {openDay && <DayBetsModal dateKey={openDay} rows={rowsFor(openDay)} onClose={() => setOpenDay(null)} />}
 
       <BettSummaryBar days={summaryDays} entries={entries} activePage="stats" />
     </div>

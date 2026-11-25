@@ -973,3 +973,40 @@
 .bett-option-item-on {
   background: rgba(234, 179, 8, 0.25);
 }
+
+button.bett-stats-cell-clickable {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.bett-stats-cell-clickable:active {
+  background: rgba(234, 179, 8, 0.12);
+}
+
+/* Stats page day pop-up: the bet page's rows, read-only, in a scrollable sheet */
+.bett-day-lightbox {
+  cursor: default;
+}
+
+.bett-day-modal {
+  max-width: 520px;
+  max-height: 88vh;
+}
+
+.bett-day-modal-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.bett-day-modal .bett-text-input:disabled {
+  opacity: 1;
+  -webkit-text-fill-color: #ffffff;
+}
+
+.bett-day-modal .bett-toggle-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
