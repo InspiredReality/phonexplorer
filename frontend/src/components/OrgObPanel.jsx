@@ -102,7 +102,10 @@ export default function OrgObPanel({ panel, topLevelLabel, isActive, onSelect, o
                   </div>
                 )}
               </div>
-              <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+              {/* Only the selected row shows (and accepts taps on) its actions, so the first tap on a row just selects it. */}
+              <div className={`flex items-center gap-1 transition ${
+                panel.selectedNode?.id === node.id ? 'opacity-100' : 'opacity-0 pointer-events-none'
+              }`}>
                 <button onClick={e => { e.stopPropagation(); onEdit(node) }}
                   className="text-neutral-400 hover:text-white text-base px-7 py-2 min-w-[5rem]" title="Edit">✎</button>
                 <button onClick={e => { e.stopPropagation(); onDelete(node) }}
