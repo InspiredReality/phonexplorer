@@ -18,7 +18,11 @@ export default function OrgObPanel({ panel, topLevelLabel, isActive, onSelect, o
       animation: 150,
       delay: 300,
       delayOnTouchOnly: true,
-      touchStartThreshold: 5,
+      // With native drag-and-drop Sortable forces touchStartThreshold to 1 (which is 0 after its
+      // devicePixelRatio division on phones), so any finger wobble during the hold cancels the drag.
+      // forceFallback uses Sortable's own touch handling, where the threshold below applies.
+      forceFallback: true,
+      touchStartThreshold: 12,
       // Whole row is draggable (press and hold on touch); the edit/delete buttons stay clickable.
       filter: 'button',
       preventOnFilter: false,
