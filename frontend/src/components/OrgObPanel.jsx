@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import Sortable from 'sortablejs'
 import AddOrgObForm from './AddOrgObForm'
-import { getUploadUrl } from '../services/api'
+import { getImageUrl } from '../services/api'
+import SafeImg from './SafeImg'
 
 export default function OrgObPanel({ panel, isActive, onSelect, onAdd, onEdit, onDelete, onReorder }) {
   const [showForm, setShowForm] = useState(false)
@@ -72,10 +73,8 @@ export default function OrgObPanel({ panel, isActive, onSelect, onAdd, onEdit, o
               onClick={() => onSelect(node)}>
               <span className="drag-handle text-neutral-600 hover:text-neutral-400 mr-2 cursor-grab active:cursor-grabbing select-none shrink-0 touch-none"
                 title="Hold to reorder">⠿</span>
-              {node.image_path && (
-                <img src={getUploadUrl(node.image_path)} alt=""
-                  className="w-8 h-8 rounded object-cover mr-2 shrink-0" />
-              )}
+              <SafeImg src={getImageUrl(node.image_path)}
+                className="w-8 h-8 rounded object-cover mr-2 shrink-0" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="font-medium text-sm text-white truncate">{node.name}</span>
