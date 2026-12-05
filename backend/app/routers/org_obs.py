@@ -1,20 +1,20 @@
 """OrgObs router — GET/PUT/DELETE for individual OrgOb nodes, plus batch reorder."""
+import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.deps import get_db
-from app.models.org_ob import OrgOb
+from app.models.org_ob import OrgOb, OrgObImage
 from app.models.tag import Tag
 
 router = APIRouter(prefix="/api/org-obs", tags=["org-obs"])
 
-UPLOADS_DIR = Path("uploads/org_obs")
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
 
@@ -163,21 +163,43 @@ async def update_org_ob(org_ob_id: int, body: OrgObUpdate, db: AsyncSession = De
         tags = (await db.execute(select(Tag).where(Tag.id.in_(body.tag_ids)))).scalars().all()
         org_ob.tags = list(tags)
 
-    if body.parent_id is not None:
-        if await _is_descendant(body.parent_id, org_ob.id, db):
-            raise HTTPException(
-                status_code=400, detail="Cannot set a descendant as parent (would create cycle)"
+    # An explicit null moves the node to the top level; an omitted key leaves it where it is.
+    if "parent_id" in body.model_fields_set and body.parent_id != org_ob.parent_id:
+        if body.parent_id is not None:
+            if await _is_descendant(body.parent_id, org_ob.id, db):
+                raise HTTPException(
+                    status_code=400, detail="Cannot set a descendant as parent (would create cycle)"
+                )
+            new_parent = await db.scalar(
+                select(OrgOb).where(OrgOb.id == body.parent_id, OrgOb.reality_id == org_ob.reality_id)
             )
-        new_parent = await db.scalar(
-            select(OrgOb).where(OrgOb.id == body.parent_id, OrgOb.reality_id == org_ob.reality_id)
-        )
-        if not new_parent:
-            raise HTTPException(status_code=404, detail="Parent OrgOb not found in same Reality")
+            if not new_parent:
+                raise HTTPException(status_code=404, detail="Parent OrgOb not found in same Reality")
+        # Land at the end of the new level.
+        org_ob.order_index = await db.scalar(
+            select(func.count(OrgOb.id)).where(
+                OrgOb.reality_id == org_ob.reality_id,
+                OrgOb.parent_id.is_(None) if body.parent_id is None else OrgOb.parent_id == body.parent_id,
+            )
+        ) or 0
         org_ob.parent_id = body.parent_id
 
     await db.commit()
     await db.refresh(org_ob)
     return {"org_ob": _org_ob_dict(org_ob, include_children=True)}
+
+
+@router.get("/{org_ob_id}/image")
+async def get_org_ob_image(org_ob_id: int, db: AsyncSession = Depends(get_db)):
+    img = await db.get(OrgObImage, org_ob_id)
+    if not img:
+        raise HTTPException(status_code=404, detail="No image")
+    # The URL carries a version query, so a changed photo always has a new URL.
+    return Response(
+        content=img.data,
+        media_type=img.content_type,
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 @router.post("/{org_ob_id}/image")
@@ -195,12 +217,13 @@ async def upload_org_ob_image(
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="Image too large (max 10 MB)")
 
-    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    suffix = Path(image.filename or "image.jpg").suffix or ".jpg"
-    filename = f"org_ob_{org_ob_id}{suffix}"
-    (UPLOADS_DIR / filename).write_bytes(data)
-
-    org_ob.image_path = f"org_obs/{filename}"
+    # image_path is the URL the photo is served from; the timestamp busts caches on re-upload.
+    existing = await db.get(OrgObImage, org_ob_id)
+    if existing:
+        existing.content_type, existing.data = image.content_type, data
+    else:
+        db.add(OrgObImage(org_ob_id=org_ob_id, content_type=image.content_type, data=data))
+    org_ob.image_path = f"/api/org-obs/{org_ob_id}/image?v={int(time.time())}"
     await db.commit()
     await db.refresh(org_ob)
     return {"org_ob": _org_ob_dict(org_ob, include_children=True)}

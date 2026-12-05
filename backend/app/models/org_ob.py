@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, JSON, LargeBinary, String, Text
 from sqlalchemy.orm import backref, relationship
 
 from app.db import Base
@@ -44,3 +44,14 @@ class OrgOb(Base):
         back_populates="org_obs",
         lazy="selectin",
     )
+
+
+class OrgObImage(Base):
+    """Photo bytes for an OrgOb, kept in the database so they survive redeploys
+    (the app's local disk is ephemeral)."""
+    __tablename__ = "org_ob_images"
+
+    org_ob_id    = Column(Integer, ForeignKey("org_obs.id", ondelete="CASCADE"), primary_key=True)
+    content_type = Column(String(100), nullable=False)
+    data         = Column(LargeBinary, nullable=False)
+    updated_at   = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

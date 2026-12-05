@@ -2,7 +2,8 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useRealitiesStore } from '../store/realities'
 import { useTagsStore } from '../store/tags'
-import { getUploadUrl } from '../services/api'
+import { getImageUrl } from '../services/api'
+import SafeImg from '../components/SafeImg'
 import { INPUT } from '../styles/constants'
 
 export default function Realities() {
@@ -131,10 +132,8 @@ export default function Realities() {
               onClick={() => navigate(`/realities/${reality.id}`)}>
 
               <div className="aspect-video bg-neutral-700 rounded-lg flex items-center justify-center mb-3 overflow-hidden">
-                {reality.image_path
-                  ? <img src={getUploadUrl(reality.image_path)} alt={reality.name} className="w-full h-full object-cover" />
-                  : <span className="text-neutral-500 text-4xl">🏢</span>
-                }
+                <SafeImg src={getImageUrl(reality.image_path)} className="w-full h-full object-cover"
+                  fallback={<span className="text-neutral-500 text-4xl">🏢</span>} />
               </div>
 
               <h3 className="font-semibold text-lg mb-1">{reality.name}</h3>
@@ -213,10 +212,9 @@ export default function Realities() {
             {/* Photo */}
             <div className="aspect-video bg-neutral-700 rounded-lg flex items-center justify-center mb-4 overflow-hidden relative cursor-pointer group"
               onClick={() => photoInputRef.current?.click()}>
-              {editPhotoPreview || editingReality.image_path
-                ? <img src={editPhotoPreview || getUploadUrl(editingReality.image_path)} alt="" className="w-full h-full object-cover" />
-                : <span className="text-neutral-500 text-sm">Add photo</span>
-              }
+              <SafeImg src={editPhotoPreview || getImageUrl(editingReality.image_path)}
+                className="w-full h-full object-cover"
+                fallback={<span className="text-neutral-500 text-sm">Add photo</span>} />
               <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center">
                 <span className="text-white text-sm font-medium">Change photo</span>
               </div>

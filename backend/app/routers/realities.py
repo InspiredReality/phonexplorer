@@ -1,8 +1,7 @@
-import shutil
-from pathlib import Path
+import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,12 +10,11 @@ from sqlalchemy.orm import selectinload
 from app.core.deps import get_db
 from app.models.org_ob import OrgOb
 from app.routers.org_obs import custom_fields_of
-from app.models.reality import Reality
+from app.models.reality import Reality, RealityImage
 from app.models.tag import Tag
 
 router = APIRouter(prefix="/api/realities", tags=["realities"])
 
-UPLOADS_DIR = Path("uploads/realities")
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
 
@@ -152,6 +150,19 @@ async def update_reality(
     return {"reality": await _reality_dict(reality, db)}
 
 
+@router.get("/{reality_id}/image")
+async def get_reality_image(reality_id: int, db: AsyncSession = Depends(get_db)):
+    img = await db.get(RealityImage, reality_id)
+    if not img:
+        raise HTTPException(status_code=404, detail="No image")
+    # The URL carries a version query, so a changed photo always has a new URL.
+    return Response(
+        content=img.data,
+        media_type=img.content_type,
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
 @router.post("/{reality_id}/image")
 async def upload_reality_image(
     reality_id: int,
@@ -163,18 +174,17 @@ async def upload_reality_image(
     if image.content_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(status_code=400, detail="Unsupported image type")
 
-    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    suffix = Path(image.filename or "image.jpg").suffix or ".jpg"
-    filename = f"reality_{reality_id}{suffix}"
-    dest = UPLOADS_DIR / filename
-
     data = await image.read()
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="Image too large (max 10 MB)")
 
-    dest.write_bytes(data)
-
-    reality.image_path = f"realities/{filename}"
+    # image_path is the URL the photo is served from; the timestamp busts caches on re-upload.
+    existing = await db.get(RealityImage, reality_id)
+    if existing:
+        existing.content_type, existing.data = image.content_type, data
+    else:
+        db.add(RealityImage(reality_id=reality_id, content_type=image.content_type, data=data))
+    reality.image_path = f"/api/realities/{reality_id}/image?v={int(time.time())}"
     await db.commit()
     await db.refresh(reality)
     return {"reality": await _reality_dict(reality, db)}
@@ -183,11 +193,6 @@ async def upload_reality_image(
 @router.delete("/{reality_id}")
 async def delete_reality(reality_id: int, db: AsyncSession = Depends(get_db)):
     reality = await _get_reality(reality_id, db)
-    if reality.image_path:
-        try:
-            Path(f"uploads/{reality.image_path}").unlink(missing_ok=True)
-        except Exception:
-            pass
     await db.delete(reality)
     await db.commit()
     return {"message": "Reality deleted"}
