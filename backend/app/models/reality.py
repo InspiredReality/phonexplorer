@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, Float, Integer, JSON, String, Text
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, JSON, LargeBinary, String, Text
 from sqlalchemy.orm import relationship
 
 from app.db import Base
@@ -34,3 +34,14 @@ class Reality(Base):
         back_populates="realities",
         lazy="selectin",
     )
+
+
+class RealityImage(Base):
+    """Photo bytes for a Reality, kept in the database so they survive redeploys
+    (the app's local disk is ephemeral)."""
+    __tablename__ = "reality_images"
+
+    reality_id   = Column(Integer, ForeignKey("realities.id", ondelete="CASCADE"), primary_key=True)
+    content_type = Column(String(100), nullable=False)
+    data         = Column(LargeBinary, nullable=False)
+    updated_at   = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
