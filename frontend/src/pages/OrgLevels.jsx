@@ -172,24 +172,22 @@ export default function OrgLevels() {
     return <div className="text-center py-20 text-neutral-400">Reality not found.</div>
 
   return (
-    <div className="fixed inset-x-0 bottom-0 top-16 bg-neutral-900 text-white flex flex-col z-10">
+    <div className="fixed inset-0 bg-neutral-900 text-white flex flex-col z-10">
       <div className="max-w-4xl mx-auto w-full flex flex-col flex-1 min-h-0 px-4">
 
         {/* Header */}
-        <div className="flex items-center gap-3 py-4 shrink-0">
+        <div className="flex flex-col gap-1 pt-4 pb-3 shrink-0">
           <button onClick={() => navigate('/realities')}
-            className="text-neutral-400 hover:text-white transition text-sm shrink-0">
+            className="self-start text-neutral-400 hover:text-white transition text-sm">
             ← Realities
           </button>
-          <div className="flex-1 min-w-0">
-            {store.currentReality && (
-              <OrgBreadcrumb
-                realityName={store.currentReality.name}
-                path={selectedPath}
-                onNavigate={navigateTo}
-              />
-            )}
-          </div>
+          {store.currentReality && (
+            <OrgBreadcrumb
+              realityName={store.currentReality.name}
+              path={selectedPath}
+              onNavigate={navigateTo}
+            />
+          )}
         </div>
 
         {/* Panels — only scroll area */}
@@ -198,6 +196,7 @@ export default function OrgLevels() {
             <OrgObPanel
               key={panel.level}
               panel={panel}
+              topLevelLabel={store.currentReality?.name}
               isActive={panel.level === panels.length - 1}
               onSelect={orgOb => selectOrgOb(panel.level, orgOb)}
               onAdd={data => addOrgOb(panel, data)}

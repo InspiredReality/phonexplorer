@@ -4,10 +4,13 @@ import AddOrgObForm from './AddOrgObForm'
 import { getImageUrl } from '../services/api'
 import SafeImg from './SafeImg'
 
-export default function OrgObPanel({ panel, isActive, onSelect, onAdd, onEdit, onDelete, onReorder }) {
+export default function OrgObPanel({ panel, topLevelLabel, isActive, onSelect, onAdd, onEdit, onDelete, onReorder }) {
   const [showForm, setShowForm] = useState(false)
   const listRef = useRef(null)
   const sortableRef = useRef(null)
+  // Sortable is created once, so keep the latest callback in a ref (the panel's parent can change).
+  const onReorderRef = useRef(onReorder)
+  onReorderRef.current = onReorder
 
   useEffect(() => {
     if (!listRef.current || sortableRef.current) return
@@ -16,7 +19,9 @@ export default function OrgObPanel({ panel, isActive, onSelect, onAdd, onEdit, o
       delay: 300,
       delayOnTouchOnly: true,
       touchStartThreshold: 5,
-      handle: '.drag-handle',
+      // Whole row is draggable (press and hold on touch); the edit/delete buttons stay clickable.
+      filter: 'button',
+      preventOnFilter: false,
       ghostClass: 'sortable-ghost',
       chosenClass: 'sortable-chosen',
       onEnd(evt) {
@@ -24,7 +29,7 @@ export default function OrgObPanel({ panel, isActive, onSelect, onAdd, onEdit, o
         const ids = [...listRef.current.querySelectorAll('[data-id]')]
           .map(el => Number(el.dataset.id))
           .filter(id => !isNaN(id) && id > 0)
-        onReorder(ids)
+        onReorderRef.current(ids)
       },
     })
     return () => {
@@ -45,7 +50,7 @@ export default function OrgObPanel({ panel, isActive, onSelect, onAdd, onEdit, o
     }`}>
       <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-700/50">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-          {panel.parentOrgOb ? panel.parentOrgOb.name : 'Top Level'}
+          {panel.parentOrgOb ? panel.parentOrgOb.name : (topLevelLabel || 'Top Level')}
         </h3>
         {!showForm && (
           <button onClick={() => setShowForm(true)}
@@ -65,7 +70,7 @@ export default function OrgObPanel({ panel, isActive, onSelect, onAdd, onEdit, o
         <div ref={listRef}>
           {panel.nodes.map(node => (
             <div key={node.id} data-id={node.id}
-              className={`flex items-center justify-between rounded-lg px-3 py-2 cursor-pointer transition group mb-1 border ${
+              className={`flex items-center justify-between rounded-lg px-3 py-2 cursor-pointer select-none transition group mb-1 border ${
                 panel.selectedNode?.id === node.id
                   ? 'bg-indigo-500/20 border-indigo-500/50'
                   : 'hover:bg-neutral-700 border-transparent'
