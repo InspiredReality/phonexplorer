@@ -7,6 +7,7 @@ import TagPicker from '../components/TagPicker'
 import CustomFieldsEditor from '../components/CustomFieldsEditor'
 import { useTagsStore } from '../store/tags'
 import { getImageUrl } from '../services/api'
+import { resizeImage } from '../utils/resizeImage'
 import SafeImg from '../components/SafeImg'
 import NodePathEditor from '../components/NodePathEditor'
 import { INPUT } from '../styles/constants'
@@ -229,9 +230,10 @@ export default function OrgLevels() {
               </div>
             </div>
             <input ref={photoInputRef} type="file" accept="image/*" className="hidden"
-              onChange={e => {
-                const f = e.target.files?.[0]; if (!f) return
-                setEditPhotoFile(f); setEditPhotoPreview(URL.createObjectURL(f)); e.target.value = ''
+              onChange={async e => {
+                const original = e.target.files?.[0]; e.target.value = ''; if (!original) return
+                const f = await resizeImage(original)
+                setEditPhotoFile(f); setEditPhotoPreview(URL.createObjectURL(f))
               }} />
 
             <div className="flex flex-col gap-3">
