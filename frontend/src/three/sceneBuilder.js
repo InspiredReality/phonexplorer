@@ -30,6 +30,24 @@ export function makeLine(posA, posB) {
   return new THREE.Line(geo, mat);
 }
 
+// Arrowhead for a hierarchy link: sits at the child end of the parent→child line,
+// pointing along the line toward the child.
+export function makeArrow(parentPos, childPos, color = 0x8899ff) {
+  const dir = childPos.clone().sub(parentPos);
+  const len = dir.length();
+  if (len < 1e-6) return null;
+  dir.normalize();
+  const cone = new THREE.Mesh(
+    new THREE.ConeGeometry(0.18, 0.5, 16),
+    new THREE.MeshBasicMaterial({ color })
+  );
+  // Stop short of the child's surface (radius ~0.5) so the tip touches it.
+  const back = Math.min(0.5 + 0.25, len / 2);
+  cone.position.copy(childPos).addScaledVector(dir, -back);
+  cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  return cone;
+}
+
 export function buildScene() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x111122);

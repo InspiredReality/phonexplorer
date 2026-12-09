@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import './OrgObs.css';
 import api from '../services/api';
-import { makeMesh, makeLine, buildScene, GEO_FACTORIES } from '../three/sceneBuilder';
+import { makeMesh, makeLine, makeArrow, buildScene, GEO_FACTORIES } from '../three/sceneBuilder';
 
 // Editable columns of org_obs, one row each in the info panel. `readOnly` rows are
 // shown but never sent back (identity / hierarchy columns).
@@ -80,6 +80,8 @@ function OrgObs() {
   const [realities, setRealities]       = useState([]);
   const [addForm, setAddForm]           = useState(EMPTY_ADD);
   const [addError, setAddError]         = useState('');
+  const linksRef                        = useRef([]);   // many-to-many links {id, source_id, target_id}
+  const [links, setLinks]               = useState([]);
   const [editing, setEditing]           = useState(false);
   const [form, setForm]                 = useState({});
   const [saving, setSaving]             = useState(false);
@@ -98,16 +100,30 @@ function OrgObs() {
 
   useEffect(() => { dismissRef.current = dismiss; }, [dismiss]);
 
-  // Draw one line from every node to its parent (parent_id) in org_obs.
+  // Many-to-many links: a plain straight line. Hierarchy (parent_id): a line with an
+  // arrowhead at the child, so the parent points to the child.
   const redrawLines = useCallback(() => {
     const group = linesGroupRef.current;
     if (!group) return;
     group.clear();
-    for (const ob of Object.values(nodesRef.current)) {
-      const a = objectMeshesRef.current[ob.id];
-      const b = ob.parent_id != null ? objectMeshesRef.current[ob.parent_id] : null;
+    for (const l of linksRef.current) {
+      const a = objectMeshesRef.current[l.source_id];
+      const b = objectMeshesRef.current[l.target_id];
       if (a && b) group.add(makeLine(a.position, b.position));
     }
+    for (const ob of Object.values(nodesRef.current)) {
+      const child = objectMeshesRef.current[ob.id];
+      const parent = ob.parent_id != null ? objectMeshesRef.current[ob.parent_id] : null;
+      if (!child || !parent) continue;
+      group.add(makeLine(parent.position, child.position));
+      const arrow = makeArrow(parent.position, child.position);
+      if (arrow) group.add(arrow);
+    }
+  }, []);
+
+  const setAllLinks = useCallback((next) => {
+    linksRef.current = next;
+    setLinks(next);
   }, []);
 
   // Apply a saved org_obs row to its mesh (position, colour, shape, title) and the line set.
@@ -131,16 +147,42 @@ function OrgObs() {
     redrawLines();
   }, [redrawLines]);
 
-  // ── Link: make the tapped object the parent of the selected one (parent_id) ──
-  const createRelationship = useCallback(async (childId, parentId) => {
+  // ── Link two objects ──────────────────────────────────────────────────────
+  // mode "link":   many-to-many link (org_ob_links), drawn as a straight line.
+  // mode "parent": hierarchy — the tapped object becomes the parent (parent_id).
+  const createRelationship = useCallback(async (fromId, toId, mode) => {
     try {
-      const { data } = await api.put(`/api/org-obs/${childId}`, { parent_id: parentId });
-      applyNode(data.org_ob);
+      if (mode === 'parent') {
+        const { data } = await api.put(`/api/org-obs/${fromId}`, { parent_id: toId });
+        applyNode(data.org_ob);
+      } else {
+        const { data } = await api.post('/api/org-obs/links', { source_id: fromId, target_id: toId });
+        setAllLinks([...linksRef.current, data.link]);
+        redrawLines();
+      }
     } catch (err) {
       console.error('Failed to link objects:', err);
       window.alert(err.response?.data?.detail || 'Could not link these objects');
     }
-  }, [applyNode]);
+  }, [applyNode, redrawLines, setAllLinks]);
+
+  const removeLink = useCallback(async (linkId) => {
+    try {
+      await api.delete(`/api/org-obs/links/${linkId}`);
+      setAllLinks(linksRef.current.filter(l => l.id !== linkId));
+      redrawLines();
+    } catch (err) {
+      setSaveError(err.response?.data?.detail || 'Could not remove link');
+    }
+  }, [redrawLines, setAllLinks]);
+
+  const startLinking = useCallback((ob, mode) => {
+    const mesh = selectedMeshRef.current;
+    if (!mesh) return;
+    linkingFromRef.current = { id: ob.id, mesh, mode };
+    setLinkingFrom({ id: ob.id, title: ob.name, mode });
+    dismiss();
+  }, [dismiss]);
 
   useEffect(() => { createRelationRef.current = createRelationship; }, [createRelationship]);
 
@@ -269,6 +311,12 @@ function OrgObs() {
         });
         nodesRef.current = byId;
         setNodes(byId);
+        try {
+          const res = await api.get('/api/org-obs/links');
+          setAllLinks(res.data.links || []);
+        } catch (err) {
+          console.error('Failed to load org_ob links:', err);
+        }
         redrawLines();
       } catch (err) {
         console.error('Failed to load org_obs:', err);
@@ -358,10 +406,10 @@ function OrgObs() {
 
       // Link mode: connect this object to the pending one
       if (linkingFromRef.current) {
-        const { id: fromId } = linkingFromRef.current;
+        const { id: fromId, mode } = linkingFromRef.current;
         const toId = mesh.userData.id;
         if (fromId !== toId) {
-          createRelationRef.current?.(fromId, toId);
+          createRelationRef.current?.(fromId, toId, mode);
         }
         linkingFromRef.current = null;
         setLinkingFrom(null);
@@ -734,7 +782,9 @@ function OrgObs() {
         {/* Link-mode banner */}
         {linkingFrom && (
           <div className="link-banner">
-            Tap the object that should be the parent of <strong>{linkingFrom.title}</strong>
+            {linkingFrom.mode === 'parent'
+              ? <>Tap the object that should be the parent of <strong>{linkingFrom.title}</strong></>
+              : <>Tap an object to link with <strong>{linkingFrom.title}</strong></>}
             <button
               className="link-cancel"
               onClick={() => {
@@ -774,21 +824,38 @@ function OrgObs() {
                 ))}
               </div>
 
+              {(() => {
+                const mine = links.filter(l => l.source_id === ob.id || l.target_id === ob.id);
+                if (!mine.length) return null;
+                return (
+                  <div className="info-row info-links">
+                    <span className="info-key">links</span>
+                    <span className="info-val">
+                      {mine.map(l => {
+                        const other = nodes[l.source_id === ob.id ? l.target_id : l.source_id];
+                        return (
+                          <span className="info-chip" key={l.id}>
+                            {other?.name ?? '?'}
+                            {editing && (
+                              <button className="info-chip-x" onClick={() => removeLink(l.id)}>✕</button>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </span>
+                  </div>
+                );
+              })()}
+
               {saveError && <p className="info-error">{saveError}</p>}
 
               {editing ? (
                 <>
-                  <button
-                    className="info-link-btn"
-                    onClick={() => {
-                      const mesh = selectedMeshRef.current;
-                      if (!mesh) return;
-                      linkingFromRef.current = { id: ob.id, mesh };
-                      setLinkingFrom({ id: ob.id, title: ob.name });
-                      dismiss();
-                    }}
-                  >
+                  <button className="info-link-btn" onClick={() => startLinking(ob, 'link')}>
                     Link ⟶
+                  </button>
+                  <button className="info-link-btn" onClick={() => startLinking(ob, 'parent')}>
+                    Set parent ⟶
                   </button>
                   <button className="info-link-btn info-save-btn" disabled={saving}
                     onClick={() => handleSave(ob.id)}>

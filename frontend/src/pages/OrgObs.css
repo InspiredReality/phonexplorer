@@ -464,3 +464,7 @@
 .info-error { color: #ff8a8a; font-size: 0.75rem; margin: 0 0 8px; }
 .info-link-btn + .info-link-btn { margin-top: 8px; }
 .info-save-btn:disabled { opacity: 0.5; cursor: default; }
+
+.info-links { margin-bottom: 12px; }
+.info-chip { display: inline-block; margin: 0 4px 4px 0; padding: 1px 6px; border: 1px solid rgba(100,140,255,0.4); border-radius: 10px; font-size: 0.75rem; }
+.info-chip-x { background: none; border: none; color: rgba(255,255,255,0.6); cursor: pointer; padding: 0 0 0 4px; font-size: 0.7rem; }

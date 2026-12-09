@@ -5,12 +5,12 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.deps import get_db
-from app.models.org_ob import OrgOb, OrgObImage
+from app.models.org_ob import OrgOb, OrgObImage, OrgObLink
 from app.models.tag import Tag
 
 router = APIRouter(prefix="/api/org-obs", tags=["org-obs"])
@@ -56,6 +56,11 @@ class OrgObUpdate(BaseModel):
     # User-defined fields, stored in meta as "custom.<name>"; replaces the full set when sent.
     custom_fields: dict[str, str] | None = None
     tag_ids: list[int] | None = None
+
+
+class LinkCreate(BaseModel):
+    source_id: int
+    target_id: int
 
 
 class ReorderItem(BaseModel):
@@ -135,6 +140,47 @@ async def list_all_org_obs(db: AsyncSession = Depends(get_db)):
     """Every OrgOb across all realities, flat — used by the OrgObs 3D page."""
     rows = await db.execute(select(OrgOb).order_by(OrgOb.reality_id, OrgOb.id))
     return {"org_obs": [_org_ob_dict(o) for o in rows.scalars().all()]}
+
+
+def _link_dict(link: OrgObLink) -> dict:
+    return {"id": link.id, "source_id": link.source_id, "target_id": link.target_id}
+
+
+# Declared before "/{org_ob_id}" so "links" is not read as an id.
+@router.get("/links")
+async def list_links(db: AsyncSession = Depends(get_db)):
+    rows = await db.execute(select(OrgObLink).order_by(OrgObLink.id))
+    return {"links": [_link_dict(l) for l in rows.scalars().all()]}
+
+
+@router.post("/links", status_code=201)
+async def create_link(body: LinkCreate, db: AsyncSession = Depends(get_db)):
+    if body.source_id == body.target_id:
+        raise HTTPException(status_code=400, detail="Cannot link an OrgOb to itself")
+    a, b = sorted((body.source_id, body.target_id))
+    found = (await db.execute(select(OrgOb.id).where(OrgOb.id.in_([a, b])))).scalars().all()
+    if len(found) != 2:
+        raise HTTPException(status_code=404, detail="OrgOb not found")
+    existing = await db.scalar(
+        select(OrgObLink).where(OrgObLink.source_id == a, OrgObLink.target_id == b)
+    )
+    if existing:
+        raise HTTPException(status_code=409, detail="These OrgObs are already linked")
+    link = OrgObLink(source_id=a, target_id=b)
+    db.add(link)
+    await db.commit()
+    await db.refresh(link)
+    return {"link": _link_dict(link)}
+
+
+@router.delete("/links/{link_id}")
+async def delete_link(link_id: int, db: AsyncSession = Depends(get_db)):
+    link = await db.get(OrgObLink, link_id)
+    if not link:
+        raise HTTPException(status_code=404, detail="Link not found")
+    await db.delete(link)
+    await db.commit()
+    return {"message": "Link deleted"}
 
 
 @router.post("/reorder")

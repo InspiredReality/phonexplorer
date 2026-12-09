@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, JSON, LargeBinary, String, Text
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, JSON, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import backref, relationship
 
 from app.db import Base
@@ -50,6 +50,18 @@ class OrgOb(Base):
         back_populates="org_obs",
         lazy="selectin",
     )
+
+
+class OrgObLink(Base):
+    """Many-to-many link between two OrgObs (independent of the parent/child hierarchy).
+    A pair is stored once with source_id < target_id, so links are undirected."""
+    __tablename__ = "org_ob_links"
+    __table_args__ = (UniqueConstraint("source_id", "target_id", name="uq_org_ob_links_pair"),)
+
+    id         = Column(Integer, primary_key=True)
+    source_id  = Column(Integer, ForeignKey("org_obs.id", ondelete="CASCADE"), nullable=False, index=True)
+    target_id  = Column(Integer, ForeignKey("org_obs.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 class OrgObImage(Base):
