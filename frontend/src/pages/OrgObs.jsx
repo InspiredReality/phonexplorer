@@ -174,11 +174,11 @@ function OrgObs() {
 
   // ── Link two objects ──────────────────────────────────────────────────────
   // mode "link":   many-to-many link (org_ob_links), drawn as a straight line.
-  // mode "parent": hierarchy — the tapped object becomes the parent (parent_id).
+  // mode "child":  hierarchy — the selected object is the parent; the tapped one becomes its child.
   const createRelationship = useCallback(async (fromId, toId, mode) => {
     try {
-      if (mode === 'parent') {
-        const { data } = await api.put(`/api/org-obs/${fromId}`, { parent_id: toId });
+      if (mode === 'child') {
+        const { data } = await api.put(`/api/org-obs/${toId}`, { parent_id: fromId });
         applyNode(data.org_ob);
       } else {
         const { data } = await api.post('/api/org-obs/links', { source_id: fromId, target_id: toId });
@@ -809,8 +809,8 @@ function OrgObs() {
         {/* Link-mode banner */}
         {linkingFrom && (
           <div className="link-banner">
-            {linkingFrom.mode === 'parent'
-              ? <>Tap the object that should be the parent of <strong>{linkingFrom.title}</strong></>
+            {linkingFrom.mode === 'child'
+              ? <>Tap the object that should be a child of <strong>{linkingFrom.title}</strong></>
               : <>Tap an object to link with <strong>{linkingFrom.title}</strong></>}
             <button
               className="link-cancel"
@@ -881,8 +881,8 @@ function OrgObs() {
                   <button className="info-link-btn" onClick={() => startLinking(ob, 'link')}>
                     Link ⟶
                   </button>
-                  <button className="info-link-btn" onClick={() => startLinking(ob, 'parent')}>
-                    Set parent ⟶
+                  <button className="info-link-btn" onClick={() => startLinking(ob, 'child')}>
+                    Set child ⟶
                   </button>
                   <button className="info-link-btn info-save-btn" disabled={saving}
                     onClick={() => handleSave(ob.id)}>
