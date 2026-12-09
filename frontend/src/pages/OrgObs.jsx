@@ -1,8 +1,47 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import './OrgObs.css';
-import { fetchObjects, createObject, addRelationship } from '../api';
-import { makeMesh, makeLine, buildScene } from '../three/sceneBuilder';
+import api from '../services/api';
+import { makeMesh, makeLine, buildScene, GEO_FACTORIES } from '../three/sceneBuilder';
+
+// Editable columns of org_obs, one row each in the info panel. `readOnly` rows are
+// shown but never sent back (identity / hierarchy columns).
+const FIELDS = [
+  { key: 'id',          label: 'id',          readOnly: true },
+  { key: 'reality_id',  label: 'reality_id',  readOnly: true },
+  { key: 'parent_id',   label: 'parent_id',   readOnly: true },
+  { key: 'name',        label: 'name' },
+  { key: 'description', label: 'description', multiline: true },
+  { key: 'shape',       label: 'shape' },
+  { key: 'color',       label: 'color' },
+  { key: 'x',           label: 'x',           number: true },
+  { key: 'y',           label: 'y',           number: true },
+  { key: 'z',           label: 'z',           number: true },
+  { key: 'length_m',    label: 'length_m',    number: true },
+  { key: 'width_m',     label: 'width_m',     number: true },
+  { key: 'height_m',    label: 'height_m',    number: true },
+];
+
+// Rows with no saved x/y/z are laid out on a grid so they don't stack at the origin.
+// This is display-only; nothing is written until the user saves coordinates.
+function autoPlace(index) {
+  return { x: (index % 5) * 3 - 6, y: 0, z: Math.floor(index / 5) * 3 - 6 };
+}
+
+function toSceneObj(ob, index) {
+  const unplaced = ob.x == null && ob.y == null && ob.z == null;
+  const pos = unplaced ? autoPlace(index) : { x: ob.x ?? 0, y: ob.y ?? 0, z: ob.z ?? 0 };
+  return {
+    id: ob.id,
+    shape: ob.shape || 'sphere',
+    title: ob.name,
+    description: ob.description || '',
+    color: ob.color || '#4488ff',
+    ...pos,
+  };
+}
+
+const show = (v) => (v === null || v === undefined ? '' : String(v));
 
 // ── Component ──────────────────────────────────────────────────────────────
 
@@ -30,10 +69,13 @@ function OrgObs() {
   const [strafeMode, setStrafeMode]     = useState('hor');
   const strafeModeRef                   = useRef('hor');
 
-  const [addMenuOpen, setAddMenuOpen]   = useState(false);
-  const [addForm, setAddForm]           = useState({
-    object: 'sphere', title: '', description: '', x: '0', y: '0', z: '0', color: '#4488ff',
-  });
+  // org_obs rows by id (source of truth for the info panel), plus edit-mode state.
+  const [nodes, setNodes]               = useState({});
+  const nodesRef                        = useRef({});
+  const [editing, setEditing]           = useState(false);
+  const [form, setForm]                 = useState({});
+  const [saving, setSaving]             = useState(false);
+  const [saveError, setSaveError]       = useState('');
 
   const [linkingFrom, setLinkingFrom]   = useState(null); // { id, title } — for UI only
 
@@ -41,57 +83,100 @@ function OrgObs() {
 
   const dismiss = useCallback(() => {
     setInfoPanel(null);
+    setEditing(false);
+    setSaveError('');
     selectedMeshRef.current = null;
   }, []);
 
   useEffect(() => { dismissRef.current = dismiss; }, [dismiss]);
 
-  // ── createRelationship: called from Three.js tap handler via ref ──────────
-  const createRelationship = useCallback(async (fromId, toId) => {
-    try {
-      await addRelationship(fromId, toId);
-      const meshA = objectMeshesRef.current[fromId];
-      const meshB = objectMeshesRef.current[toId];
-      if (meshA && meshB && linesGroupRef.current) {
-        linesGroupRef.current.add(makeLine(meshA.position, meshB.position));
-      }
-    } catch (err) {
-      console.error('Failed to link objects:', err);
+  // Draw one line from every node to its parent (parent_id) in org_obs.
+  const redrawLines = useCallback(() => {
+    const group = linesGroupRef.current;
+    if (!group) return;
+    group.clear();
+    for (const ob of Object.values(nodesRef.current)) {
+      const a = objectMeshesRef.current[ob.id];
+      const b = ob.parent_id != null ? objectMeshesRef.current[ob.parent_id] : null;
+      if (a && b) group.add(makeLine(a.position, b.position));
     }
   }, []);
+
+  // Apply a saved org_obs row to its mesh (position, colour, shape, title) and the line set.
+  const applyNode = useCallback((ob) => {
+    nodesRef.current = { ...nodesRef.current, [ob.id]: ob };
+    setNodes(nodesRef.current);
+    const mesh = objectMeshesRef.current[ob.id];
+    if (mesh) {
+      const scene = toSceneObj(ob, 0);
+      const unplaced = ob.x == null && ob.y == null && ob.z == null;
+      if (!unplaced) mesh.position.set(scene.x, scene.y, scene.z);
+      mesh.material.color.set(scene.color);
+      if (mesh.userData.type !== scene.shape) {
+        mesh.geometry.dispose();
+        mesh.geometry = (GEO_FACTORIES[scene.shape] || GEO_FACTORIES.sphere)();
+        mesh.userData.type = scene.shape;
+      }
+      mesh.userData.customTitle = scene.title;
+      mesh.userData.customDescription = scene.description;
+    }
+    redrawLines();
+  }, [redrawLines]);
+
+  // ── Link: make the tapped object the parent of the selected one (parent_id) ──
+  const createRelationship = useCallback(async (childId, parentId) => {
+    try {
+      const { data } = await api.put(`/api/org-obs/${childId}`, { parent_id: parentId });
+      applyNode(data.org_ob);
+    } catch (err) {
+      console.error('Failed to link objects:', err);
+      window.alert(err.response?.data?.detail || 'Could not link these objects');
+    }
+  }, [applyNode]);
 
   useEffect(() => { createRelationRef.current = createRelationship; }, [createRelationship]);
 
-  // ── Form handlers ────────────────────────────────────────────────────────
-  const handleFormChange = useCallback((e) => {
-    const { name, value } = e.target;
-    setAddForm(f => ({ ...f, [name]: value }));
+  // ── Edit / save ──────────────────────────────────────────────────────────
+  const startEdit = useCallback((ob) => {
+    const f = {};
+    for (const { key } of FIELDS) f[key] = show(ob[key]);
+    setForm(f);
+    setSaveError('');
+    setEditing(true);
   }, []);
 
-  const handleAddObject = useCallback(async (e) => {
-    e.preventDefault();
-    const { object, title, description, x, y, z, color } = addForm;
-    try {
-      const obj = await createObject({
-        shape: object,
-        title: title || object,
-        description,
-        x: parseFloat(x) || 0,
-        y: parseFloat(y) || 0,
-        z: parseFloat(z) || 0,
-        color,
-      });
-      const mesh = makeMesh(obj);
-      sceneRef.current?.add(mesh);
-      interactablesRef.current.push(mesh);
-      objectMeshesRef.current[obj.id] = mesh;
+  const handleFormChange = useCallback((e) => {
+    const { name, value } = e.target;
+    setForm(f => ({ ...f, [name]: value }));
+  }, []);
 
-      setAddMenuOpen(false);
-      setAddForm({ object: 'sphere', title: '', description: '', x: '0', y: '0', z: '0', color: '#4488ff' });
-    } catch (err) {
-      console.error('Failed to add object:', err);
+  const handleSave = useCallback(async (id) => {
+    const body = {};
+    for (const f of FIELDS) {
+      if (f.readOnly) continue;
+      const raw = form[f.key] ?? '';
+      if (f.number) {
+        if (raw.trim() === '') { body[f.key] = null; continue; }
+        const n = Number(raw);
+        if (Number.isNaN(n)) { setSaveError(`${f.label} must be a number`); return; }
+        body[f.key] = n;
+      } else {
+        body[f.key] = raw;
+      }
     }
-  }, [addForm]);
+    if (!body.name?.trim()) { setSaveError('name is required'); return; }
+    setSaving(true);
+    setSaveError('');
+    try {
+      const { data } = await api.put(`/api/org-obs/${id}`, body);
+      applyNode(data.org_ob);
+      setEditing(false);
+    } catch (err) {
+      setSaveError(err.response?.data?.detail || err.message || 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  }, [form, applyNode]);
 
   // ── Three.js main effect ─────────────────────────────────────────────────
   useEffect(() => {
@@ -112,34 +197,24 @@ function OrgObs() {
     scene.add(linesGroup);
     linesGroupRef.current = linesGroup;
 
-    // Load objects from API
+    // Load every org_obs row from the API
     (async () => {
       try {
-        const objects = await fetchObjects();
-
-        for (const obj of objects) {
-          const mesh = makeMesh(obj);
+        const { data } = await api.get('/api/org-obs');
+        const rows = data.org_obs;
+        const byId = {};
+        rows.forEach((ob, i) => {
+          byId[ob.id] = ob;
+          const mesh = makeMesh(toSceneObj(ob, i));
           scene.add(mesh);
           interactablesRef.current.push(mesh);
-          objectMeshesRef.current[obj.id] = mesh;
-        }
-
-        // Draw relationship lines (deduplicated)
-        const drawn = new Set();
-        for (const obj of objects) {
-          for (const relId of obj.relationships ?? []) {
-            const key = [obj.id, relId].sort().join('-');
-            if (drawn.has(key)) continue;
-            drawn.add(key);
-            const meshA = objectMeshesRef.current[obj.id];
-            const meshB = objectMeshesRef.current[relId];
-            if (meshA && meshB) {
-              linesGroup.add(makeLine(meshA.position, meshB.position));
-            }
-          }
-        }
+          objectMeshesRef.current[ob.id] = mesh;
+        });
+        nodesRef.current = byId;
+        setNodes(byId);
+        redrawLines();
       } catch (err) {
-        console.error('Failed to load scene objects:', err);
+        console.error('Failed to load org_obs:', err);
       }
     })();
 
@@ -240,18 +315,14 @@ function OrgObs() {
         return;
       }
 
-      const { customTitle, customDescription } = mesh.userData;
-
       setHighlight(highlighted, false);
       highlighted = mesh;
       setHighlight(highlighted, true);
       selectedMeshRef.current = mesh;
 
-      setInfoPanel({
-        id:          mesh.userData.id,
-        title:       customTitle,
-        description: customDescription || '',
-      });
+      setEditing(false);
+      setSaveError('');
+      setInfoPanel({ id: mesh.userData.id });
 
       if (isDouble) startFly(mesh);
     };
@@ -560,7 +631,7 @@ function OrgObs() {
       <div className="canvas-area">
         <div ref={mountRef} className="canvas-mount" />
 
-        <h1 className="explorer-title" onClick={() => setAddMenuOpen(true)}>
+        <h1 className="explorer-title">
           OrgObs
         </h1>
 
@@ -606,7 +677,7 @@ function OrgObs() {
         {/* Link-mode banner */}
         {linkingFrom && (
           <div className="link-banner">
-            Tap an object to link with <strong>{linkingFrom.title}</strong>
+            Tap the object that should be the parent of <strong>{linkingFrom.title}</strong>
             <button
               className="link-cancel"
               onClick={() => {
@@ -619,73 +690,63 @@ function OrgObs() {
           </div>
         )}
 
-        {infoPanel && (
-          <div className="info-panel" ref={infoPanelRef}>
-            <button className="info-close" onClick={dismiss}>✕</button>
-            <h2 className="info-title">{infoPanel.title}</h2>
-            <p className="info-desc">{infoPanel.description}</p>
-            <button
-              className="info-link-btn"
-              onClick={() => {
-                const mesh = selectedMeshRef.current;
-                if (!mesh) return;
-                linkingFromRef.current = { id: infoPanel.id, mesh };
-                setLinkingFrom({ id: infoPanel.id, title: infoPanel.title });
-                dismiss();
-              }}
-            >
-              Link ⟶
-            </button>
-          </div>
-        )}
-      </div>
+        {infoPanel && nodes[infoPanel.id] && (() => {
+          const ob = nodes[infoPanel.id];
+          return (
+            <div className="info-panel" ref={infoPanelRef}>
+              <button className="info-close" onClick={dismiss}>✕</button>
+              <h2 className="info-title">{ob.name}</h2>
 
-      {/* Add-object modal */}
-      {addMenuOpen && (
-        <div className="add-overlay" onClick={() => setAddMenuOpen(false)}>
-          <div className="add-modal" onClick={e => e.stopPropagation()}>
-            <button className="add-modal-close" onClick={() => setAddMenuOpen(false)}>✕</button>
-            <h2 className="add-modal-heading">Add Object</h2>
-            <form className="add-modal-form" onSubmit={handleAddObject}>
-              <label className="add-field">
-                <span>Shape</span>
-                <select name="object" value={addForm.object} onChange={handleFormChange}>
-                  <option value="sphere">Sphere</option>
-                  <option value="cube">Cube</option>
-                  <option value="tetrahedron">Tetrahedron</option>
-                </select>
-              </label>
-              <label className="add-field">
-                <span>Title</span>
-                <input type="text" name="title" value={addForm.title} onChange={handleFormChange} placeholder="My Object" />
-              </label>
-              <label className="add-field">
-                <span>Description</span>
-                <textarea name="description" value={addForm.description} onChange={handleFormChange} rows={3} placeholder="Describe this object…" />
-              </label>
-              <div className="add-field-row">
-                <label className="add-field">
-                  <span>X</span>
-                  <input type="number" name="x" value={addForm.x} onChange={handleFormChange} step="0.5" />
-                </label>
-                <label className="add-field">
-                  <span>Y</span>
-                  <input type="number" name="y" value={addForm.y} onChange={handleFormChange} step="0.5" />
-                </label>
-                <label className="add-field">
-                  <span>Z</span>
-                  <input type="number" name="z" value={addForm.z} onChange={handleFormChange} step="0.5" />
-                </label>
+              <div className="info-fields">
+                {FIELDS.map(f => (
+                  <div className="info-row" key={f.key}>
+                    <label className="info-key" htmlFor={`f-${f.key}`}>{f.label}</label>
+                    {editing && !f.readOnly ? (
+                      f.multiline ? (
+                        <textarea id={`f-${f.key}`} className="info-input" name={f.key} rows={3}
+                          value={form[f.key] ?? ''} onChange={handleFormChange} />
+                      ) : (
+                        <input id={`f-${f.key}`} className="info-input" name={f.key}
+                          type="text" inputMode={f.number ? 'decimal' : undefined}
+                          value={form[f.key] ?? ''} onChange={handleFormChange} />
+                      )
+                    ) : (
+                      <span className="info-val">{show(ob[f.key]) || '—'}</span>
+                    )}
+                  </div>
+                ))}
               </div>
-              <label className="add-field add-field--color">
-                <span>Color</span>
-                <input type="color" name="color" value={addForm.color} onChange={handleFormChange} />
-              </label>
-              <button type="submit" className="add-submit">Add to Scene</button>
-            </form>
-          </div>
-        </div>
-      )}
+
+              {saveError && <p className="info-error">{saveError}</p>}
+
+              {editing ? (
+                <>
+                  <button
+                    className="info-link-btn"
+                    onClick={() => {
+                      const mesh = selectedMeshRef.current;
+                      if (!mesh) return;
+                      linkingFromRef.current = { id: ob.id, mesh };
+                      setLinkingFrom({ id: ob.id, title: ob.name });
+                      dismiss();
+                    }}
+                  >
+                    Link ⟶
+                  </button>
+                  <button className="info-link-btn info-save-btn" disabled={saving}
+                    onClick={() => handleSave(ob.id)}>
+                    {saving ? 'Saving…' : 'Save'}
+                  </button>
+                </>
+              ) : (
+                <button className="info-link-btn" onClick={() => startEdit(ob)}>
+                  Edit
+                </button>
+              )}
+            </div>
+          );
+        })()}
+      </div>
 
       {/* Strafe bar */}
       <div className="strafe-bar" ref={strafeBarRef}>

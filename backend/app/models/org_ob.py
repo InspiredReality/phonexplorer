@@ -24,6 +24,12 @@ class OrgOb(Base):
     length_m    = Column(Float, nullable=True)
     width_m     = Column(Float, nullable=True)
     height_m    = Column(Float, nullable=True)
+    # 3D-scene display fields (OrgObs page). x/y/z are nullable: unset means "auto-place".
+    shape       = Column(String(32), nullable=False, default="sphere", server_default="sphere")
+    color       = Column(String(7), nullable=False, default="#4488ff", server_default="#4488ff")
+    x           = Column(Float, nullable=True)
+    y           = Column(Float, nullable=True)
+    z           = Column(Float, nullable=True)
     meta        = Column(JSON, default=dict)
     order_index = Column(Integer, default=0, nullable=False)
     created_at  = Column(DateTime, default=datetime.utcnow)

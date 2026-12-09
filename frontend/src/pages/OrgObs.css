@@ -449,3 +449,18 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
   pointer-events: none;
 }
+
+/* Org Obs info panel: key/value rows */
+.info-panel { max-height: 70vh; overflow-y: auto; width: min(300px, 80vw); }
+.info-fields { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.info-row { display: flex; gap: 8px; align-items: flex-start; }
+.info-key { flex: 0 0 84px; color: rgba(160, 175, 230, 0.7); font-size: 0.72rem; padding-top: 5px; word-break: break-all; }
+.info-val { flex: 1; color: rgba(200, 210, 255, 0.9); font-size: 0.8rem; padding-top: 4px; word-break: break-word; white-space: pre-wrap; }
+.info-input {
+  flex: 1; min-width: 0; box-sizing: border-box; padding: 4px 6px;
+  background: rgba(255, 255, 255, 0.08); color: #fff; font-size: 0.8rem; font-family: sans-serif;
+  border: 1px solid rgba(100, 140, 255, 0.4); border-radius: 5px;
+}
+.info-error { color: #ff8a8a; font-size: 0.75rem; margin: 0 0 8px; }
+.info-link-btn + .info-link-btn { margin-top: 8px; }
+.info-save-btn:disabled { opacity: 0.5; cursor: default; }

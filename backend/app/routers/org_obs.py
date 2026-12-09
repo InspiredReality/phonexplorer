@@ -48,6 +48,11 @@ class OrgObUpdate(BaseModel):
     length_m: float | None = None
     width_m: float | None = None
     height_m: float | None = None
+    shape: str | None = Field(default=None, max_length=32)
+    color: str | None = Field(default=None, max_length=7)
+    x: float | None = None
+    y: float | None = None
+    z: float | None = None
     # User-defined fields, stored in meta as "custom.<name>"; replaces the full set when sent.
     custom_fields: dict[str, str] | None = None
     tag_ids: list[int] | None = None
@@ -75,6 +80,11 @@ def _org_ob_dict(org_ob: OrgOb, include_children: bool = False) -> dict:
         "length_m":       org_ob.length_m,
         "width_m":        org_ob.width_m,
         "height_m":       org_ob.height_m,
+        "shape":          org_ob.shape,
+        "color":          org_ob.color,
+        "x":              org_ob.x,
+        "y":              org_ob.y,
+        "z":              org_ob.z,
         "custom_fields":  custom_fields_of(org_ob.meta),
         "tags":           [{"id": t.id, "name": t.name, "color": t.color} for t in org_ob.tags],
         "meta":           org_ob.meta or {},
@@ -120,6 +130,13 @@ async def _is_descendant(candidate_parent_id: int, node_id: int, db: AsyncSessio
 
 # ── Routes ────────────────────────────────────────────────────────────────────
 
+@router.get("")
+async def list_all_org_obs(db: AsyncSession = Depends(get_db)):
+    """Every OrgOb across all realities, flat — used by the OrgObs 3D page."""
+    rows = await db.execute(select(OrgOb).order_by(OrgOb.reality_id, OrgOb.id))
+    return {"org_obs": [_org_ob_dict(o) for o in rows.scalars().all()]}
+
+
 @router.post("/reorder")
 async def reorder_org_obs(body: ReorderRequest, db: AsyncSession = Depends(get_db)):
     ids = [item.id for item in body.items]
@@ -152,9 +169,14 @@ async def update_org_ob(org_ob_id: int, body: OrgObUpdate, db: AsyncSession = De
         org_ob.order_index = body.order_index
 
     # Dimensions are nullable, so an explicit null clears them; omitted keys are left alone.
-    for dim in ("length_m", "width_m", "height_m"):
+    for dim in ("length_m", "width_m", "height_m", "x", "y", "z"):
         if dim in body.model_fields_set:
             setattr(org_ob, dim, getattr(body, dim))
+
+    if body.shape is not None:
+        org_ob.shape = body.shape
+    if body.color is not None:
+        org_ob.color = body.color
 
     if body.custom_fields is not None:
         org_ob.meta = merge_custom_fields(org_ob.meta, body.custom_fields)
