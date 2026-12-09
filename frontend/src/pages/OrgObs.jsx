@@ -23,9 +23,11 @@ const FIELDS = [
 ];
 
 // Rows with no saved x/y/z get a starting layout (display-only; nothing is written
-// until the user saves coordinates): each reality sits at its own x (+1 per reality,
-// in id order), each lower hierarchy level is 1 lower in y, and siblings on the same
-// level of a reality are spread along z.
+// until the user saves coordinates): each reality sits at its own x (+GAP per reality,
+// in id order), each lower hierarchy level is GAP lower in y, and siblings on the same
+// level of a reality are spread along z by GAP.
+const GAP = 3;
+
 function autoPositions(nodeMap) {
   const obs = Object.values(nodeMap).sort((a, b) => a.id - b.id);
   const realityIdx = {};
@@ -48,7 +50,7 @@ function autoPositions(nodeMap) {
     const slot = `${ob.reality_id}:${depth}`;
     const n = seen[slot] ?? 0;
     seen[slot] = n + 1;
-    out[ob.id] = { x: realityIdx[ob.reality_id], y: -depth, z: n };
+    out[ob.id] = { x: realityIdx[ob.reality_id] * GAP, y: -depth * GAP, z: n * GAP };
   }
   return out;
 }
