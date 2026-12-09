@@ -22,15 +22,40 @@ const FIELDS = [
   { key: 'height_m',    label: 'height_m',    number: true },
 ];
 
-// Rows with no saved x/y/z are laid out on a grid so they don't stack at the origin.
-// This is display-only; nothing is written until the user saves coordinates.
-function autoPlace(index) {
-  return { x: (index % 5) * 3 - 6, y: 0, z: Math.floor(index / 5) * 3 - 6 };
+// Rows with no saved x/y/z get a starting layout (display-only; nothing is written
+// until the user saves coordinates): each reality sits at its own x (+1 per reality,
+// in id order), each lower hierarchy level is 1 lower in y, and siblings on the same
+// level of a reality are spread along z.
+function autoPositions(nodeMap) {
+  const obs = Object.values(nodeMap).sort((a, b) => a.id - b.id);
+  const realityIdx = {};
+  [...new Set(obs.map(o => o.reality_id))].sort((a, b) => a - b)
+    .forEach((rid, i) => { realityIdx[rid] = i; });
+
+  const depthOf = (ob) => {
+    let d = 0, cur = ob;
+    while (cur && cur.parent_id != null && d <= obs.length) {
+      cur = nodeMap[cur.parent_id];
+      d += 1;
+    }
+    return d;
+  };
+
+  const seen = {};
+  const out = {};
+  for (const ob of obs) {
+    const depth = depthOf(ob);
+    const slot = `${ob.reality_id}:${depth}`;
+    const n = seen[slot] ?? 0;
+    seen[slot] = n + 1;
+    out[ob.id] = { x: realityIdx[ob.reality_id], y: -depth, z: n };
+  }
+  return out;
 }
 
-function toSceneObj(ob, index) {
+function toSceneObj(ob, autoPos) {
   const unplaced = ob.x == null && ob.y == null && ob.z == null;
-  const pos = unplaced ? autoPlace(index) : { x: ob.x ?? 0, y: ob.y ?? 0, z: ob.z ?? 0 };
+  const pos = unplaced ? autoPos : { x: ob.x ?? 0, y: ob.y ?? 0, z: ob.z ?? 0 };
   return {
     id: ob.id,
     shape: ob.shape || 'sphere',
@@ -132,7 +157,7 @@ function OrgObs() {
     setNodes(nodesRef.current);
     const mesh = objectMeshesRef.current[ob.id];
     if (mesh) {
-      const scene = toSceneObj(ob, 0);
+      const scene = toSceneObj(ob, null);
       const unplaced = ob.x == null && ob.y == null && ob.z == null;
       if (!unplaced) mesh.position.set(scene.x, scene.y, scene.z);
       mesh.material.color.set(scene.color);
@@ -222,12 +247,13 @@ function OrgObs() {
     try {
       const { data } = await api.post(`/api/realities/${addForm.reality_id}/org-obs`, body);
       const ob = data.org_ob;
-      const mesh = makeMesh(toSceneObj(ob, Object.keys(nodesRef.current).length));
+      const nextNodes = { ...nodesRef.current, [ob.id]: ob };
+      const mesh = makeMesh(toSceneObj(ob, autoPositions(nextNodes)[ob.id]));
       sceneRef.current?.add(mesh);
       interactablesRef.current.push(mesh);
       objectMeshesRef.current[ob.id] = mesh;
-      nodesRef.current = { ...nodesRef.current, [ob.id]: ob };
-      setNodes(nodesRef.current);
+      nodesRef.current = nextNodes;
+      setNodes(nextNodes);
       setAddMenuOpen(false);
       setAddForm(f => ({ ...EMPTY_ADD, reality_id: f.reality_id }));
     } catch (err) {
@@ -302,9 +328,10 @@ function OrgObs() {
         const { data } = await api.get('/api/org-obs');
         const rows = data.org_obs;
         const byId = {};
-        rows.forEach((ob, i) => {
-          byId[ob.id] = ob;
-          const mesh = makeMesh(toSceneObj(ob, i));
+        rows.forEach((ob) => { byId[ob.id] = ob; });
+        const auto = autoPositions(byId);
+        rows.forEach((ob) => {
+          const mesh = makeMesh(toSceneObj(ob, auto[ob.id]));
           scene.add(mesh);
           interactablesRef.current.push(mesh);
           objectMeshesRef.current[ob.id] = mesh;
