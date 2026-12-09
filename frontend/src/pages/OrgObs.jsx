@@ -561,7 +561,7 @@ function OrgObs() {
         <div ref={mountRef} className="canvas-mount" />
 
         <h1 className="explorer-title" onClick={() => setAddMenuOpen(true)}>
-          Phone Explorer
+          OrgObs
         </h1>
 
         {hintsVisible && (
