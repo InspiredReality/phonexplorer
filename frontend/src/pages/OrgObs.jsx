@@ -41,6 +41,10 @@ function toSceneObj(ob, index) {
   };
 }
 
+const EMPTY_ADD = {
+  reality_id: '', shape: 'sphere', name: '', description: '', x: '', y: '', z: '', color: '#4488ff',
+};
+
 const show = (v) => (v === null || v === undefined ? '' : String(v));
 
 // ── Component ──────────────────────────────────────────────────────────────
@@ -72,6 +76,10 @@ function OrgObs() {
   // org_obs rows by id (source of truth for the info panel), plus edit-mode state.
   const [nodes, setNodes]               = useState({});
   const nodesRef                        = useRef({});
+  const [addMenuOpen, setAddMenuOpen]   = useState(false);
+  const [realities, setRealities]       = useState([]);
+  const [addForm, setAddForm]           = useState(EMPTY_ADD);
+  const [addError, setAddError]         = useState('');
   const [editing, setEditing]           = useState(false);
   const [form, setForm]                 = useState({});
   const [saving, setSaving]             = useState(false);
@@ -135,6 +143,55 @@ function OrgObs() {
   }, [applyNode]);
 
   useEffect(() => { createRelationRef.current = createRelationship; }, [createRelationship]);
+
+  // ── Add object (creates an org_ob in the chosen reality) ─────────────────
+  const openAddMenu = useCallback(async () => {
+    setAddError('');
+    setAddMenuOpen(true);
+    try {
+      const { data } = await api.get('/api/realities');
+      setRealities(data.realities || []);
+    } catch (err) {
+      setAddError('Could not load realities');
+    }
+  }, []);
+
+  const handleAddChange = useCallback((e) => {
+    const { name, value } = e.target;
+    setAddForm(f => ({ ...f, [name]: value }));
+  }, []);
+
+  const handleAddObject = useCallback(async (e) => {
+    e.preventDefault();
+    if (!addForm.reality_id) { setAddError('Reality is required'); return; }
+    if (!addForm.name.trim()) { setAddError('Name is required'); return; }
+    const body = {
+      name: addForm.name.trim(),
+      description: addForm.description,
+      shape: addForm.shape,
+      color: addForm.color,
+    };
+    for (const k of ['x', 'y', 'z']) {
+      if (addForm[k].trim() === '') { body[k] = null; continue; }
+      const n = Number(addForm[k]);
+      if (Number.isNaN(n)) { setAddError(`${k} must be a number`); return; }
+      body[k] = n;
+    }
+    try {
+      const { data } = await api.post(`/api/realities/${addForm.reality_id}/org-obs`, body);
+      const ob = data.org_ob;
+      const mesh = makeMesh(toSceneObj(ob, Object.keys(nodesRef.current).length));
+      sceneRef.current?.add(mesh);
+      interactablesRef.current.push(mesh);
+      objectMeshesRef.current[ob.id] = mesh;
+      nodesRef.current = { ...nodesRef.current, [ob.id]: ob };
+      setNodes(nodesRef.current);
+      setAddMenuOpen(false);
+      setAddForm(f => ({ ...EMPTY_ADD, reality_id: f.reality_id }));
+    } catch (err) {
+      setAddError(err.response?.data?.detail || err.message || 'Could not add object');
+    }
+  }, [addForm]);
 
   // ── Edit / save ──────────────────────────────────────────────────────────
   const startEdit = useCallback((ob) => {
@@ -631,7 +688,7 @@ function OrgObs() {
       <div className="canvas-area">
         <div ref={mountRef} className="canvas-mount" />
 
-        <h1 className="explorer-title">
+        <h1 className="explorer-title" onClick={openAddMenu}>
           OrgObs
         </h1>
 
@@ -747,6 +804,55 @@ function OrgObs() {
           );
         })()}
       </div>
+
+      {/* Add-object modal */}
+      {addMenuOpen && (
+        <div className="add-overlay" onClick={() => setAddMenuOpen(false)}>
+          <div className="add-modal" onClick={e => e.stopPropagation()}>
+            <button className="add-modal-close" onClick={() => setAddMenuOpen(false)}>✕</button>
+            <h2 className="add-modal-heading">Add Object</h2>
+            <form className="add-modal-form" onSubmit={handleAddObject}>
+              <label className="add-field">
+                <span>Reality *</span>
+                <select name="reality_id" value={addForm.reality_id} onChange={handleAddChange} required>
+                  <option value="">Select a reality…</option>
+                  {realities.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </label>
+              <label className="add-field">
+                <span>Shape</span>
+                <select name="shape" value={addForm.shape} onChange={handleAddChange}>
+                  <option value="sphere">Sphere</option>
+                  <option value="cube">Cube</option>
+                  <option value="tetrahedron">Tetrahedron</option>
+                </select>
+              </label>
+              <label className="add-field">
+                <span>Name *</span>
+                <input type="text" name="name" value={addForm.name} onChange={handleAddChange} placeholder="My Object" required />
+              </label>
+              <label className="add-field">
+                <span>Description</span>
+                <textarea name="description" value={addForm.description} onChange={handleAddChange} rows={3} />
+              </label>
+              <div className="add-field-row">
+                {['x', 'y', 'z'].map(k => (
+                  <label className="add-field" key={k}>
+                    <span>{k.toUpperCase()}</span>
+                    <input type="number" name={k} value={addForm[k]} onChange={handleAddChange} step="0.5" />
+                  </label>
+                ))}
+              </div>
+              <label className="add-field add-field--color">
+                <span>Color</span>
+                <input type="color" name="color" value={addForm.color} onChange={handleAddChange} />
+              </label>
+              {addError && <p className="info-error">{addError}</p>}
+              <button type="submit" className="add-submit">Add to Scene</button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Strafe bar */}
       <div className="strafe-bar" ref={strafeBarRef}>

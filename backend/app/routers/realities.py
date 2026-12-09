@@ -42,6 +42,11 @@ class OrgObCreate(BaseModel):
     parent_id: int | None = None
     meta: dict[str, Any] = Field(default_factory=dict)
     order_index: int = 0
+    shape: str = Field(default="sphere", max_length=32)
+    color: str = Field(default="#4488ff", max_length=7)
+    x: float | None = None
+    y: float | None = None
+    z: float | None = None
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -235,6 +240,11 @@ async def create_org_ob(
         description=body.description,
         meta=body.meta,
         order_index=body.order_index,
+        shape=body.shape,
+        color=body.color,
+        x=body.x,
+        y=body.y,
+        z=body.z,
     )
     db.add(org_ob)
     await db.commit()
