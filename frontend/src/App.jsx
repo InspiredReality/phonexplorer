@@ -14,6 +14,7 @@ import Realities from './pages/Realities'
 import OrgLevels  from './pages/OrgLevels'
 import NeedlePage from './pages/NeedlePage'
 import ConfigTest from './pages/ConfigTest'
+import OrgObs from './pages/OrgObs'
 
 // Assign/Needle now size to their parent (100%) so they can be embedded
 // (e.g. inside the Config Test accordions) — give them a full-viewport
@@ -39,6 +40,7 @@ function App() {
         <Route path="/realities/:id" element={<OrgLevels />} />
         <Route path="/needle" element={<div style={fullViewport}><NeedlePage /></div>} />
         <Route path="/config-test" element={<ConfigTest />} />
+        <Route path="/org-obs" element={<OrgObs />} />
       </Routes>
     </Router>
   );
