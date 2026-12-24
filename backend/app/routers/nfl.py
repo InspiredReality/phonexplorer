@@ -292,7 +292,12 @@ async def _fetch_week_games(week: int, season_year: int) -> list[dict]:
             "Failed to fetch NFL schedule for week %s (%s): %s: %r (http status: %s)",
             week, season_year, type(exc).__name__, exc, status,
         )
-        raise HTTPException(status_code=502, detail="Could not reach the NFL schedule source") from exc
+        # Include the exception type / upstream status so the failure is
+        # diagnosable from the UI without digging through server logs.
+        hint = type(exc).__name__ + (f" HTTP {status}" if status else "")
+        raise HTTPException(
+            status_code=502, detail=f"Could not reach the NFL schedule source [{hint}]"
+        ) from exc
 
     games = [g for g in (_game_dict(e) for e in payload.get("events", [])) if g]
     games.sort(key=lambda g: g["date"] or "")
