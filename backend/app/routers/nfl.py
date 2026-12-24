@@ -14,8 +14,8 @@ from app.services.http_client import client
 router = APIRouter(prefix="/api/nfl", tags=["nfl"])
 
 # Mirrors bets.py's WEEK_COUNT — the My Bets page only ever shows the same
-# 1-15 week span as the rest of the site.
-WEEK_COUNT = 15
+# 1-18 week span as the rest of the site.
+WEEK_COUNT = 18
 
 MARKETS = ("moneyline", "ats", "total")
 
@@ -287,7 +287,11 @@ async def _fetch_week_games(week: int, season_year: int) -> list[dict]:
         resp.raise_for_status()
         payload = resp.json()
     except Exception as exc:  # network hiccup, upstream format change, etc.
-        log.error("Failed to fetch NFL schedule for week %s (%s): %s", week, season_year, exc)
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        log.error(
+            "Failed to fetch NFL schedule for week %s (%s): %s: %r (http status: %s)",
+            week, season_year, type(exc).__name__, exc, status,
+        )
         raise HTTPException(status_code=502, detail="Could not reach the NFL schedule source") from exc
 
     games = [g for g in (_game_dict(e) for e in payload.get("events", [])) if g]

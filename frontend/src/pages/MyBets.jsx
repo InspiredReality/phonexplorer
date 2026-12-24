@@ -6,7 +6,7 @@ import AccordionDetails from '@mui/material/AccordionDetails';
 import api from '../services/api';
 import './MyBets.css';
 
-const WEEK_COUNT = 15;
+const WEEK_COUNT = 18;
 const STORAGE_KEY = 'phonexplorer-my-bets-picks-v1';
 
 const WEEKS = Array.from({ length: WEEK_COUNT }, (_, i) => `week${i + 1}`);
