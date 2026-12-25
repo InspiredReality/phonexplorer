@@ -205,29 +205,13 @@ async def _save_week_cache(db: AsyncSession, week: int, season_year: int, games:
     await db.commit()
 
 
-async def _fetch_event_closing_odds(game_id: str) -> dict:
-    """Last-resort fallback for a completed game whose spread is already
-    gone from the weekly scoreboard (and was never captured in our cache,
-    e.g. because this game finished before that caching existed). ESPN's
-    per-event summary endpoint tends to keep a game's line around after the
-    fact, unlike the scoreboard, which drops it once the game airs.
-
-    ESPN has used more than one shape for this over time, so both are
-    tried. Never raises — a miss here just leaves the spread blank, same
-    as before this existed.
-    """
+def _odds_from_summary(payload: dict) -> dict:
+    """Closing odds out of an ESPN per-event summary payload (all fields
+    nullable). Shared by the server-side backfill and the browser ingest."""
     empty = {
         "home_moneyline": None, "away_moneyline": None,
         "home_spread": None, "away_spread": None, "total": None,
     }
-    try:
-        resp = await client.get(ESPN_SUMMARY_URL, params={"event": game_id})
-        resp.raise_for_status()
-        payload = resp.json()
-    except Exception as exc:
-        log.warning("Could not backfill closing odds for event %s: %s", game_id, exc)
-        return empty
-
     entries = payload.get("pickcenter") or []
     if not entries:
         competitions = (payload.get("header") or {}).get("competitions") or []
@@ -253,29 +237,69 @@ async def _fetch_event_closing_odds(game_id: str) -> dict:
     }
 
 
+async def _fetch_event_closing_odds(game_id: str) -> dict:
+    """Last-resort fallback for a completed game whose spread is already
+    gone from the weekly scoreboard (and was never captured in our cache,
+    e.g. because this game finished before that caching existed). ESPN's
+    per-event summary endpoint tends to keep a game's line around after the
+    fact, unlike the scoreboard, which drops it once the game airs.
+
+    ESPN has used more than one shape for this over time, so both are
+    tried. Never raises — a miss here just leaves the spread blank, same
+    as before this existed.
+    """
+    empty = {
+        "home_moneyline": None, "away_moneyline": None,
+        "home_spread": None, "away_spread": None, "total": None,
+    }
+    try:
+        resp = await client.get(ESPN_SUMMARY_URL, params={"event": game_id})
+        resp.raise_for_status()
+        payload = resp.json()
+    except Exception as exc:
+        log.warning("Could not backfill closing odds for event %s: %s", game_id, exc)
+        return empty
+
+    return _odds_from_summary(payload)
+
+
+def _needs_odds(g: dict) -> bool:
+    """A completed game still missing its spread or total."""
+    if not g["completed"]:
+        return False
+    missing_spread = g["home"]["spread"] is None and g["away"]["spread"] is None
+    missing_total = g.get("total") is None
+    return missing_spread or missing_total
+
+
+def _apply_odds(g: dict, odds: dict) -> None:
+    if odds["home_moneyline"] is not None:
+        g["home"]["moneyline"] = odds["home_moneyline"]
+    if odds["away_moneyline"] is not None:
+        g["away"]["moneyline"] = odds["away_moneyline"]
+    if odds["home_spread"] is not None:
+        g["home"]["spread"] = odds["home_spread"]
+    if odds["away_spread"] is not None:
+        g["away"]["spread"] = odds["away_spread"]
+    if odds.get("total") is not None:
+        g["total"] = odds["total"]
+
+
 async def _backfill_missing_odds(games: list[dict]) -> None:
     """One per-event lookup for any completed game that still has no spread
     or total after the scoreboard fetch and cache merge — only ever needed
     once per game, since the result gets cached and a fully-completed week
     stops calling out to ESPN at all afterward."""
     for g in games:
-        if not g["completed"]:
+        if not _needs_odds(g):
             continue
-        missing_spread = g["home"]["spread"] is None and g["away"]["spread"] is None
-        missing_total = g.get("total") is None
-        if not (missing_spread or missing_total):
-            continue
-        odds = await _fetch_event_closing_odds(g["id"])
-        if odds["home_moneyline"] is not None:
-            g["home"]["moneyline"] = odds["home_moneyline"]
-        if odds["away_moneyline"] is not None:
-            g["away"]["moneyline"] = odds["away_moneyline"]
-        if odds["home_spread"] is not None:
-            g["home"]["spread"] = odds["home_spread"]
-        if odds["away_spread"] is not None:
-            g["away"]["spread"] = odds["away_spread"]
-        if odds.get("total") is not None:
-            g["total"] = odds["total"]
+        _apply_odds(g, await _fetch_event_closing_odds(g["id"]))
+
+
+def _games_from_payload(payload: dict) -> list[dict]:
+    games = [g for g in (_game_dict(e) for e in payload.get("events", [])) if g]
+    games.sort(key=lambda g: g["date"] or "")
+    return games
 
 
 async def _fetch_week_games(week: int, season_year: int) -> list[dict]:
@@ -299,9 +323,7 @@ async def _fetch_week_games(week: int, season_year: int) -> list[dict]:
             status_code=502, detail=f"Could not reach the NFL schedule source [{hint}]"
         ) from exc
 
-    games = [g for g in (_game_dict(e) for e in payload.get("events", [])) if g]
-    games.sort(key=lambda g: g["date"] or "")
-    return games
+    return _games_from_payload(payload)
 
 
 @router.get("/schedule/{week}")
@@ -341,7 +363,9 @@ async def get_week_schedule(week: int, season: int | None = None, db: AsyncSessi
     except HTTPException:
         if cached_games:
             log.warning("ESPN unreachable for week %s (%s); serving stale cache", week, season_year)
-            return {"week": week, "season": season_year, "games": cached_games}
+            # `stale` tells the frontend ESPN couldn't be reached from here, so
+            # it can try fetching from the browser instead (see /ingest).
+            return {"week": week, "season": season_year, "games": cached_games, "stale": True}
         raise
 
     if cached_games:
@@ -351,6 +375,61 @@ async def get_week_schedule(week: int, season: int | None = None, db: AsyncSessi
 
     await _save_week_cache(db, week, season_year, games)
     return {"week": week, "season": season_year, "games": games}
+
+
+class IngestBody(BaseModel):
+    scoreboard: dict
+    summaries: dict[str, dict] = {}
+
+
+@router.post("/schedule/{week}/ingest")
+async def ingest_week_schedule(
+    week: int, body: IngestBody, season: int | None = None, db: AsyncSession = Depends(get_db)
+):
+    """Same result as GET /schedule/{week}, but with the ESPN data supplied
+    by the caller (the browser) instead of fetched by the server.
+
+    ESPN answers 403 to requests from the server's hosting network, so the
+    frontend falls back to fetching the scoreboard itself (ESPN allows
+    cross-origin reads) and posts it here. The payload goes through the
+    exact same parsing, cache merge and cache write as a server-side fetch.
+
+    Completed games whose spread/total are still missing are listed in
+    `missing_odds`; the caller may re-post with `summaries` (ESPN per-event
+    summary payloads keyed by game id) to fill them in.
+    """
+    if not 1 <= week <= WEEK_COUNT:
+        raise HTTPException(status_code=404, detail="Week out of range")
+    season_year = season or date.today().year
+
+    # Reject a payload that is clearly for some other week/season.
+    payload_week = (body.scoreboard.get("week") or {}).get("number")
+    payload_season = (body.scoreboard.get("season") or {}).get("year")
+    if payload_week is not None and payload_week != week:
+        raise HTTPException(status_code=400, detail="Scoreboard is for a different week")
+    if payload_season is not None and payload_season != season_year:
+        raise HTTPException(status_code=400, detail="Scoreboard is for a different season")
+
+    games = _games_from_payload(body.scoreboard)
+    if not games:
+        raise HTTPException(status_code=400, detail="Scoreboard has no games")
+
+    cached_games = await _load_cached_week(db, week, season_year)
+    if cached_games:
+        _merge_cached_fields(games, cached_games)
+
+    for g in games:
+        summary = body.summaries.get(g["id"])
+        if summary and _needs_odds(g):
+            _apply_odds(g, _odds_from_summary(summary))
+
+    await _save_week_cache(db, week, season_year, games)
+    return {
+        "week": week,
+        "season": season_year,
+        "games": games,
+        "missing_odds": [g["id"] for g in games if _needs_odds(g)],
+    }
 
 
 @router.get("/picks")

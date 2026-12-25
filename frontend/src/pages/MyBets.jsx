@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Accordion from '@mui/material/Accordion';
 import AccordionSummary from '@mui/material/AccordionSummary';
 import AccordionDetails from '@mui/material/AccordionDetails';
+import { fetchWeekViaBrowser } from '../services/espnBrowser';
 import api from '../services/api';
 import './MyBets.css';
 
@@ -431,8 +432,28 @@ function MyBets() {
     if (schedules[weekId]) return; // already loaded or loading
     setSchedules((prev) => ({ ...prev, [weekId]: { status: 'loading', games: [] } }));
     try {
-      const { data } = await api.get(`/api/nfl/schedule/${weekNumber(weekId)}?season=${seasonYear}`);
-      setSchedules((prev) => ({ ...prev, [weekId]: { status: 'loaded', games: data.games || [] } }));
+      const week = weekNumber(weekId);
+      let games = [];
+      let backendError = null;
+      let stale = false;
+      try {
+        const { data } = await api.get(`/api/nfl/schedule/${week}?season=${seasonYear}`);
+        games = data.games || [];
+        stale = !!data.stale;
+      } catch (err) {
+        backendError = err;
+      }
+      // The backend can't reach ESPN from its hosting network (HTTP 403), so
+      // when it fails or only has stale data, ask ESPN from the browser.
+      if (backendError || stale) {
+        try {
+          games = await fetchWeekViaBrowser(week, seasonYear);
+        } catch (browserErr) {
+          console.error('Browser ESPN fallback failed', weekId, browserErr);
+          if (backendError) throw backendError;
+        }
+      }
+      setSchedules((prev) => ({ ...prev, [weekId]: { status: 'loaded', games } }));
     } catch (err) {
       console.error('Failed to load NFL schedule', weekId, err);
       setSchedules((prev) => ({ ...prev, [weekId]: { status: 'error', games: [] } }));
