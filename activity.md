@@ -41,5 +41,9 @@ Naming: the PRD calls the feature "Pick-n-Dough"; per the owner it is named **1t
 - User saw "Couldn't load picks: Not Found" on the Vercel page. Cause verified: `GET https://phonexplorer-production.up.railway.app/api/1to1m/picks` returns 404 (while `/health` is 200) — Railway is still running code without the new router. Vercel rewrites `/api/*` to that Railway app. Fix = deploy the backend from this branch (or merge). The page now shows an explicit message for 404.
 - Per owner request the -800..-1200 filter now applies to moneyline, spread and total (over/under) prices, ranked together; books are combined only when quoting the same market and line. ESPN only exposes each book's main spread/total at about -110, so those markets will rarely (if ever) qualify with live ESPN data; fixtures cover them in tests.
 
+## Update: browser-side ESPN fallback
+- After Railway deployed, the page showed "ESPN unreachable (HTTPStatusError)": ESPN 403s the Railway host (same as My Bets). Fix mirrors `services/espnBrowser.js`: on any GET failure the page fetches the 4 leagues from ESPN in the browser (`frontend/src/services/espnOdds.js`, trimmed to ~150 KB) and POSTs them to the new `POST /api/1to1m/picks/ingest`, which runs the same odds math and returns the same JSON (provider `espn-browser`). Ingested data is not stored in the shared cache (so nobody can poison it).
+- Verified in a browser at phone width with ESPN responses served from saved files (this sandbox's browser cannot reach ESPN): ingest returned 200 and a pick card rendered. Not verified against live ESPN from a real browser; do that on the deployed page.
+
 ## Vercel preview
 Not available from this session (no push to the remote branch / no Vercel access). Push the branch to get a preview.

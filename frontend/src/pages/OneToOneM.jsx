@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { fetchScoreboardsViaBrowser } from '../services/espnOdds';
 import './OneToOneM.css';
 
 const BASE = import.meta.env.VITE_API_URL ?? '';
@@ -19,6 +20,28 @@ async function fetchPicks() {
     throw new Error(detail || `Request failed (${res.status})`);
   }
   return res.json();
+}
+
+// The backend can't reach ESPN from its host (HTTP 403), so on any failure the
+// browser fetches ESPN itself and has the backend do the math on it.
+async function fetchPicksWithFallback() {
+  try {
+    return await fetchPicks();
+  } catch (serverErr) {
+    try {
+      const scoreboards = await fetchScoreboardsViaBrowser();
+      const res = await fetch(`${BASE}/api/1to1m/picks/ingest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scoreboards }),
+      });
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      return res.json();
+    } catch (browserErr) {
+      console.error('Browser ESPN fallback failed', browserErr);
+      throw serverErr;
+    }
+  }
 }
 
 const fmtPrice = (p) => (p > 0 ? `+${p}` : `${p}`);
@@ -71,7 +94,7 @@ function OneToOneM() {
     setLoading(true);
     setError(null);
     try {
-      setData(await fetchPicks());
+      setData(await fetchPicksWithFallback());
     } catch (e) {
       setError(e.message || 'Something went wrong');
     } finally {

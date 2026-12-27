@@ -323,3 +323,21 @@ def test_api_provider_error_and_stale_cache(client, monkeypatch):
     router_mod._cache["fetched"] -= 1000
     body = client.get("/api/1to1m/picks").json()
     assert body["stale"] is True and body["picks"] == []
+
+
+def test_ingest_from_browser_payload(client):
+    import copy
+    ev = copy.deepcopy(ESPN_EVENT)
+    start = datetime.now(timezone.utc).replace(hour=0, minute=0) + timedelta(hours=1)
+    # a start time that is today (Chicago) and in the future may not exist late
+    # in the day, so only assert structure + range filtering here.
+    ev["date"] = (datetime.now(timezone.utc) + timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%MZ")
+    out = copy.deepcopy(ev); out["id"] = "100"
+    out["competitions"][0]["odds"][0]["moneyline"]["away"]["close"]["odds"] = "-1300"  # out of range
+    r = client.post("/api/1to1m/picks/ingest", json={"scoreboards": {"NBA": [{"events": [ev, out]}], "XXX": [{"events": [ev]}]}})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["provider"] == "espn-browser" and body["stale"] is False
+    for p in body["picks"]:
+        assert -1200 <= p["best_price"] <= -800
+    assert not any(p["game_id"] == "NBA:100" for p in body["picks"])

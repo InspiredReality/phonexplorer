@@ -21,6 +21,10 @@ GET /api/1to1m/picks  ->  200
     "rationale": ["...", "..."]          # 2-4 bullets
   }]
 }
+POST /api/1to1m/picks/ingest  body {"scoreboards": {"NFL": [<ESPN scoreboard JSON>, ...], "NCAAF": [...], ...}}
+  The browser fetches ESPN itself (ESPN answers 403 to the hosting network) and
+  posts it here; same response shape as GET with provider "espn-browser". The
+  payload is used for that request only and never stored in the shared cache.
 Errors: 502 {"detail": "..."} when the provider fails and nothing is cached.
 If the provider fails but a cache exists, the cached picks are returned
 (stale=true once older than 15 minutes).
@@ -30,6 +34,7 @@ import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from app.services.one_to_one_m import providers
 from app.services.one_to_one_m.picks import CHICAGO, build_picks
@@ -77,4 +82,31 @@ async def get_picks() -> dict:
         "provider": provider.name,
         "label": "market-implied win probability",
         "picks": build_picks(_cache["games"], now),
+    }
+
+
+class IngestBody(BaseModel):
+    scoreboards: dict[str, list[dict]]
+
+
+@router.post("/picks/ingest")
+async def ingest_picks(body: IngestBody) -> dict:
+    """Compute picks from ESPN scoreboards fetched by the caller's browser."""
+    now = datetime.now(timezone.utc)
+    games: dict[str, object] = {}
+    for league, boards in body.scoreboards.items():
+        if league not in providers.ESPN_LEAGUES:
+            continue
+        for board in boards:
+            for ev in board.get("events") or []:
+                g = providers.parse_espn_event(ev, league)
+                if g:
+                    games[g.game_id] = g
+    return {
+        "generated_for": now.astimezone(CHICAGO).date().isoformat(),
+        "fetched_at": now.isoformat().replace("+00:00", "Z"),
+        "stale": False,
+        "provider": "espn-browser",
+        "label": "market-implied win probability",
+        "picks": build_picks(list(games.values()), now),
     }
