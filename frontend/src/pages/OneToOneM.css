@@ -1,0 +1,50 @@
+.otm-page {
+  min-height: 100vh;
+  background: #0a0a0a;
+  color: #f5f5f5;
+  font-family: sans-serif;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+.otm-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 14px;
+}
+.otm-header h1 {
+  margin: 0; font-size: 1.2rem; letter-spacing: 0.15em; text-transform: uppercase; color: #22c55e;
+}
+.otm-back, .otm-refresh, .otm-chip {
+  background: transparent; color: #fff; border: 1px solid #555; border-radius: 8px;
+  padding: 8px 12px; font-size: 0.85rem; cursor: pointer; min-height: 40px;
+}
+.otm-refresh:disabled { opacity: 0.5; }
+.otm-explainer { margin: 0 14px 10px; font-size: 0.85rem; color: #bbb; }
+.otm-explainer summary { cursor: pointer; color: #22c55e; }
+.otm-explainer p { margin: 8px 0 0; line-height: 1.45; }
+.otm-chips { display: flex; gap: 8px; padding: 0 14px 12px; overflow-x: auto; }
+.otm-chip--on { background: #22c55e; border-color: #22c55e; color: #0a0a0a; font-weight: 600; }
+.otm-main { flex: 1; padding: 0 14px 16px; width: 100%; max-width: 640px; margin: 0 auto; box-sizing: border-box; }
+.otm-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.otm-card { background: #151515; border: 1px solid #2a2a2a; border-radius: 12px; padding: 14px; }
+.otm-card-top { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; color: #aaa; }
+.otm-rank { font-weight: 700; color: #22c55e; font-size: 1rem; }
+.otm-league { border: 1px solid #444; border-radius: 6px; padding: 1px 6px; }
+.otm-time { margin-left: auto; }
+.otm-matchup { font-size: 1.05rem; font-weight: 600; margin: 8px 0 2px; }
+.otm-fav { font-size: 0.85rem; color: #bbb; }
+.otm-stats { display: grid; grid-template-columns: 1.3fr 1fr 0.6fr; gap: 8px; margin: 12px 0; }
+.otm-stat-value { font-size: 1.3rem; font-weight: 700; }
+.otm-stat-label { font-size: 0.68rem; color: #999; line-height: 1.2; }
+.otm-why { margin: 0; padding-left: 18px; list-style: disc; font-size: 0.82rem; color: #ccc; line-height: 1.5; }
+.otm-state { text-align: center; padding: 40px 12px; color: #aaa; }
+.otm-error { color: #f87171; }
+.otm-error .otm-refresh { margin-top: 8px; }
+.otm-banner { background: #422006; border: 1px solid #a16207; color: #fde68a; border-radius: 8px;
+  padding: 8px 10px; font-size: 0.82rem; margin-bottom: 12px; }
+/* Sticky so the responsible-gambling notice is visible without scrolling past content. */
+.otm-footer {
+  position: sticky; bottom: 0; background: #111; border-top: 1px solid #333;
+  padding: 8px 14px; font-size: 0.68rem; line-height: 1.35; color: #aaa; text-align: center;
+}
+@media (min-width: 700px) { .otm-header, .otm-chips, .otm-explainer { max-width: 640px; margin-left: auto; margin-right: auto; } }
