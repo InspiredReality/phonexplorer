@@ -47,9 +47,19 @@ def _parse_ml(raw) -> int | None:
     return v or None
 
 
-def _side_price(odds: dict, side: str, which: str) -> int | None:
-    node = ((odds.get("moneyline") or {}).get(side) or {}).get(which) or {}
+def _side_price(odds: dict, side: str, which: str, market: str = "moneyline") -> int | None:
+    node = ((odds.get(market) or {}).get(side) or {}).get(which) or {}
     return _parse_ml(node.get("odds"))
+
+
+def _parse_line(raw) -> float | None:
+    """'-17.5' -> -17.5, 'o217.5' / 'u217.5' -> 217.5."""
+    if raw is None:
+        return None
+    try:
+        return float(str(raw).strip().lstrip("ouOU").replace("+", ""))
+    except ValueError:
+        return None
 
 
 def parse_espn_event(event: dict, league: str) -> GameOdds | None:
@@ -78,12 +88,28 @@ def parse_espn_event(event: dict, league: str) -> GameOdds | None:
         book = (o.get("provider") or {}).get("name") or "Unknown book"
         home_ml = _side_price(o, "home", "close") or _parse_ml((o.get("homeTeamOdds") or {}).get("moneyLine"))
         away_ml = _side_price(o, "away", "close") or _parse_ml((o.get("awayTeamOdds") or {}).get("moneyLine"))
-        if home_ml is None and away_ml is None:
-            continue
-        lines.append(BookLine(
-            book=book, home_ml=home_ml, away_ml=away_ml,
-            home_open=_side_price(o, "home", "open"), away_open=_side_price(o, "away", "open"),
-        ))
+        if home_ml is not None or away_ml is not None:
+            lines.append(BookLine(
+                book=book, home_ml=home_ml, away_ml=away_ml,
+                home_open=_side_price(o, "home", "open"), away_open=_side_price(o, "away", "open"),
+            ))
+        # Spread: both sides of one line. ESPN's home line is authoritative.
+        ps = "pointSpread"
+        sp_line = _parse_line((((o.get(ps) or {}).get("home") or {}).get("close") or {}).get("line"))
+        sp_h, sp_a = _side_price(o, "home", "close", ps), _side_price(o, "away", "close", ps)
+        if sp_line is not None and (sp_h is not None or sp_a is not None):
+            lines.append(BookLine(
+                book=book, home_ml=sp_h, away_ml=sp_a, market="spread", line=sp_line,
+                home_open=_side_price(o, "home", "open", ps), away_open=_side_price(o, "away", "open", ps),
+            ))
+        # Total: "home" slot = Over, "away" slot = Under.
+        tot_line = _parse_line((((o.get("total") or {}).get("over") or {}).get("close") or {}).get("line"))
+        ov, un = _side_price(o, "over", "close", "total"), _side_price(o, "under", "close", "total")
+        if tot_line is not None and (ov is not None or un is not None):
+            lines.append(BookLine(
+                book=book, home_ml=ov, away_ml=un, market="total", line=tot_line,
+                home_open=_side_price(o, "over", "open", "total"), away_open=_side_price(o, "under", "open", "total"),
+            ))
     if not lines:
         return None
 

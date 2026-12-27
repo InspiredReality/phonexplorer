@@ -37,5 +37,9 @@ Naming: the PRD calls the feature "Pick-n-Dough"; per the owner it is named **1t
 14. Integration test with mock provider through the HTTP route — `test_api_mock_order_and_range`.
 15. Regression — no existing tests exist; `git diff main` reviewed: only registration edits to existing files.
 
+## Update: spread/total markets, "Not Found" report
+- User saw "Couldn't load picks: Not Found" on the Vercel page. Cause verified: `GET https://phonexplorer-production.up.railway.app/api/1to1m/picks` returns 404 (while `/health` is 200) — Railway is still running code without the new router. Vercel rewrites `/api/*` to that Railway app. Fix = deploy the backend from this branch (or merge). The page now shows an explicit message for 404.
+- Per owner request the -800..-1200 filter now applies to moneyline, spread and total (over/under) prices, ranked together; books are combined only when quoting the same market and line. ESPN only exposes each book's main spread/total at about -110, so those markets will rarely (if ever) qualify with live ESPN data; fixtures cover them in tests.
+
 ## Vercel preview
 Not available from this session (no push to the remote branch / no Vercel access). Push the branch to get a preview.

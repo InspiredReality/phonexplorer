@@ -1,10 +1,10 @@
-"""Pipeline: GameOdds -> filter -> aggregate across books -> rank -> rationale."""
+"""Pipeline (moneyline, spread and total markets): GameOdds -> filter -> aggregate across books -> rank -> rationale."""
 import math
 from datetime import datetime, timezone
 from statistics import median
 from zoneinfo import ZoneInfo
 
-from app.services.one_to_one_m.models import LEAGUES, Candidate, GameOdds
+from app.services.one_to_one_m.models import LEAGUES, MARKETS, Candidate, GameOdds
 from app.services.one_to_one_m.odds_math import devig, implied_prob, overround
 from app.services.one_to_one_m.rationale import build_rationale
 
@@ -25,13 +25,19 @@ def is_today_and_unstarted(start: datetime, now: datetime) -> bool:
     return start.astimezone(CHICAGO).date() == now.astimezone(CHICAGO).date()
 
 
-def aggregate_game(game: GameOdds) -> Candidate | None:
-    """Combine all books for one game into its favorite's Candidate.
+def _labels(game: GameOdds, market: str, line: float | None) -> tuple[str, str]:
+    """(home-slot label, away-slot label) for a market."""
+    if market == "spread" and line is not None:
+        return f"{game.home} {line:+g}", f"{game.away} {-line:+g}"
+    if market == "total" and line is not None:
+        return f"Over {line:g}", f"Under {line:g}"
+    return f"{game.home} ML", f"{game.away} ML"
 
-    Only books quoting BOTH sides count (the vig can't be removed otherwise).
-    The favorite side is the one favored by the majority of those books.
-    """
-    usable = [b for b in game.lines if b.home_ml is not None and b.away_ml is not None and b.home_ml != b.away_ml]
+
+def _aggregate_group(game: GameOdds, market: str, line: float | None, lines) -> Candidate | None:
+    """One market/line across books. Only books quoting BOTH sides count (the
+    vig can't be removed otherwise); the favorite is the side most of them favor."""
+    usable = [b for b in lines if b.home_ml is not None and b.away_ml is not None and b.home_ml != b.away_ml]
     if not usable:
         return None
     home_votes = sum(1 for b in usable if b.home_ml < b.away_ml)
@@ -52,11 +58,12 @@ def aggregate_game(game: GameOdds) -> Candidate | None:
 
     best = max(rows, key=lambda r: r[1])
     prices = [r[1] for r in rows]
-    fav_name, dog_name = (game.home, game.away) if fav_side == "home" else (game.away, game.home)
+    home_lbl, away_lbl = _labels(game, market, line)
+    fav_name, dog_name = (home_lbl, away_lbl) if fav_side == "home" else (away_lbl, home_lbl)
     return Candidate(
-        game_id=game.game_id, league=game.league,
+        game_id=game.game_id, league=game.league, market=market,
         matchup=f"{game.away} @ {game.home}",
-        favorite=fav_name, underdog=dog_name, start=game.start,
+        favorite=fav_name, underdog=dog_name, line=line, start=game.start,
         best_price=best[1], best_book=best[0],
         price_low=min(prices), price_high=max(prices),
         book_count=len(rows),
@@ -67,14 +74,28 @@ def aggregate_game(game: GameOdds) -> Candidate | None:
     )
 
 
+def aggregate_game(game: GameOdds) -> list[Candidate]:
+    """All candidates for a game: one per (market, line) — books are only
+    combined when they quote the same market and the same line."""
+    groups: dict[tuple, list] = {}
+    for b in game.lines:
+        groups.setdefault((b.market, b.line), []).append(b)
+    out = []
+    for (market, line), lines in groups.items():
+        if market not in MARKETS:
+            continue
+        c = _aggregate_group(game, market, line, lines)
+        if c:
+            out.append(c)
+    return out
+
+
 def select_candidates(games: list[GameOdds], now: datetime) -> list[Candidate]:
     out = []
     for g in games:
         if g.league not in LEAGUES or not is_today_and_unstarted(g.start, now):
             continue
-        c = aggregate_game(g)
-        if c and in_price_range(c.best_price):
-            out.append(c)
+        out.extend(c for c in aggregate_game(g) if in_price_range(c.best_price))
     return out
 
 
@@ -96,8 +117,11 @@ def build_picks(games: list[GameOdds], now: datetime | None = None) -> list[dict
         below = ranked[i + 1] if i + 1 < len(ranked) else None
         picks.append({
             "rank": i + 1,
+            "pick_id": f"{c.game_id}:{c.market}:{c.line if c.line is not None else ''}:{c.favorite}",
             "game_id": c.game_id,
             "league": c.league,
+            "market": c.market,
+            "line": c.line,
             "matchup": c.matchup,
             "favorite": c.favorite,
             "underdog": c.underdog,

@@ -5,10 +5,14 @@ import './OneToOneM.css';
 const BASE = import.meta.env.VITE_API_URL ?? '';
 const STALE_MS = 15 * 60 * 1000;
 const LEAGUES = ['NFL', 'NCAAF', 'NBA', 'NCAAB'];
+const MARKET_LABEL = { moneyline: 'Moneyline', spread: 'Spread', total: 'Total' };
 const LEAGUE_LABEL = { NFL: 'NFL', NCAAF: 'NCAA FB', NBA: 'NBA', NCAAB: 'NCAA BB' };
 
 async function fetchPicks() {
   const res = await fetch(`${BASE}/api/1to1m/picks`);
+  if (res.status === 404) {
+    throw new Error('the server has no 1to1M API yet (the backend needs to be deployed with this branch)');
+  }
   if (!res.ok) {
     let detail = '';
     try { detail = (await res.json()).detail || ''; } catch { /* not JSON */ }
@@ -29,10 +33,11 @@ function PickCard({ pick }) {
       <div className="otm-card-top">
         <span className="otm-rank">#{pick.rank}</span>
         <span className="otm-league">{LEAGUE_LABEL[pick.league] ?? pick.league}</span>
+        <span className="otm-league">{MARKET_LABEL[pick.market] ?? pick.market}</span>
         <span className="otm-time">{fmtTime(pick.start_time)}</span>
       </div>
       <div className="otm-matchup">{pick.matchup}</div>
-      <div className="otm-fav">Favorite: <strong>{pick.favorite}</strong></div>
+      <div className="otm-fav">Pick: <strong>{pick.favorite}</strong></div>
       <div className="otm-stats">
         <div>
           <div className="otm-stat-value">{(pick.win_probability * 100).toFixed(1)}%</div>
@@ -103,7 +108,7 @@ function OneToOneM() {
           It is the <strong>market-implied win probability</strong>: the betting odds converted to
           a probability, with the books' built-in margin (the vig) removed, then the median across
           books. It reflects what the market thinks, not a guarantee and not an edge over the
-          books. Only favorites priced -800 to -1200 on today's moneylines are shown.
+          books. Only moneyline, spread and total (over/under) bets priced -800 to -1200 today are shown. For spreads and totals the number is the probability of that side winning the bet.
         </p>
       </details>
 
@@ -138,7 +143,7 @@ function OneToOneM() {
         )}
         {!error && visible.length > 0 && (
           <ol className="otm-list">
-            {visible.map((p) => <PickCard key={p.game_id} pick={p} />)}
+            {visible.map((p) => <PickCard key={p.pick_id} pick={p} />)}
           </ol>
         )}
       </main>

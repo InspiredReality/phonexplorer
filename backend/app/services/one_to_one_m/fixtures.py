@@ -34,6 +34,12 @@ def build_fixtures(now: datetime) -> list[GameOdds]:
         GameOdds("NCAAB:m7", "NCAAB", "Duke Blue Devils", "Wagner Seahawks", t(7), (B("DraftKings", -1000, None),)),
         # already started -> excluded
         GameOdds("NBA:m8", "NBA", "Milwaukee Bucks", "Detroit Pistons", t(-1), (B("DraftKings", -900, 600),)),
+        # spread & total at heavy juice (alt-line style) plus normal -110 ones that must not qualify
+        GameOdds("NBA:m10", "NBA", "Dallas Mavericks", "Sacramento Kings", t(9), (
+            B("DraftKings", -1000, 650, market="spread", line=-7.5),
+            B("DraftKings", -900, 600, market="total", line=221.5),
+            B("DraftKings", -110, -110),
+        )),
         # pick'em -> not a heavy favorite
         GameOdds("NFL:m9", "NFL", "A", "B", t(8), (B("DraftKings", -110, -110),)),
     ]

@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 LEAGUES = ("NFL", "NCAAF", "NBA", "NCAAB")
+MARKETS = ("moneyline", "spread", "total")
 SIDES = ("home", "away")
 
 
@@ -13,6 +14,11 @@ class BookLine:
     away_ml: int | None
     home_open: int | None = None
     away_open: int | None = None
+    # moneyline | spread | total. For spread, `line` is the HOME spread
+    # (away is its negative). For total, `line` is the total, "home" slot is the
+    # Over and "away" slot is the Under.
+    market: str = "moneyline"
+    line: float | None = None
 
 
 @dataclass(frozen=True)
@@ -30,9 +36,11 @@ class Candidate:
     """A favorite side of a game after aggregation across books."""
     game_id: str
     league: str
+    market: str                # moneyline | spread | total
     matchup: str
-    favorite: str
-    underdog: str
+    favorite: str              # the selection, e.g. "Chiefs ML", "Celtics -7.5", "Over 217.5"
+    underdog: str              # the opposing selection
+    line: float | None
     start: datetime
     best_price: int            # least-negative favorite price across books
     best_book: str

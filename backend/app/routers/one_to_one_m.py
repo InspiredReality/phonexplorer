@@ -1,4 +1,4 @@
-"""1to1M API: today's heavy-favorite moneyline picks.
+"""1to1M API: today's heavy-favorite picks (moneyline, spread, total) priced -800..-1200.
 
 GET /api/1to1m/picks  ->  200
 {
@@ -8,8 +8,12 @@ GET /api/1to1m/picks  ->  200
   "provider": "espn" | "mock",
   "label": "market-implied win probability",
   "picks": [{
-    "rank": 1, "game_id": "NBA:401...", "league": "NFL|NCAAF|NBA|NCAAB",
-    "matchup": "Away @ Home", "favorite": "...", "underdog": "...",
+    "rank": 1, "pick_id": "unique id", "game_id": "NBA:401...",
+    "league": "NFL|NCAAF|NBA|NCAAB", "market": "moneyline|spread|total",
+    "line": null | -7.5 | 221.5,          # spread (home line) or total
+    "matchup": "Away @ Home",
+    "favorite": "Celtics ML | Celtics -7.5 | Over 221.5",  # the selection
+    "underdog": "the opposing selection",
     "start_time": "2026-12-27T20:30:00Z",
     "best_price": -1000, "best_book": "DraftKings",
     "win_probability": 0.9021,           # median no-vig across books

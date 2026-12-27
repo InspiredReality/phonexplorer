@@ -12,13 +12,20 @@ from app.services.one_to_one_m.fixtures import build_fixtures
 from app.services.one_to_one_m.models import BookLine, GameOdds
 from app.services.one_to_one_m.odds_math import devig, implied_prob, overround
 from app.services.one_to_one_m.picks import (
-    aggregate_game, build_picks, in_price_range, is_today_and_unstarted, rank, select_candidates,
+    aggregate_game as _agg_all, build_picks, in_price_range, is_today_and_unstarted, rank, select_candidates,
 )
 from app.services.one_to_one_m.rationale import build_rationale
 
 # Noon Chicago on a winter day => 18:00Z.
 NOW = datetime(2026, 12, 27, 18, 0, tzinfo=timezone.utc)
 B = BookLine
+
+
+def aggregate_game(g):
+    """Single-candidate view for moneyline-only games (None if no candidate)."""
+    out = _agg_all(g)
+    assert len(out) <= 1
+    return out[0] if out else None
 
 
 def game(gid, books, hours=3, league="NBA", home="H", away="A"):
@@ -52,6 +59,38 @@ def test_devig_sums_to_one():
     assert p + q == pytest.approx(1.0)
 
 
+# ── spread / total markets ──
+def test_spread_and_total_candidates_and_labels():
+    g = game("s", [
+        B("DK", -1000, 650, market="spread", line=-7.5),
+        B("DK", 600, -900, market="total", line=221.5),
+    ], home="Home", away="Away")
+    by = {c.market: c for c in _agg_all(g)}
+    assert by["spread"].favorite == "Home -7.5" and by["spread"].underdog == "Away +7.5"
+    assert by["total"].favorite == "Under 221.5" and by["total"].best_price == -900
+
+
+def test_books_with_different_lines_are_not_combined():
+    g = game("s", [
+        B("DK", -1000, 650, market="spread", line=-7.5),
+        B("FD", -1000, 650, market="spread", line=-8.5),
+    ])
+    assert sorted(c.line for c in _agg_all(g)) == [-8.5, -7.5]
+    assert all(c.book_count == 1 for c in _agg_all(g))
+
+
+def test_normal_juice_spread_total_do_not_qualify():
+    g = game("s", [B("DK", -110, -110, market="spread", line=-3.5), B("DK", -115, -105, market="total", line=40.5)])
+    assert select_candidates([g], NOW) == []
+
+
+def test_spread_total_picks_ranked_with_moneyline():
+    g = game("s", [B("DK", -1000, 650), B("DK", -900, 600, market="total", line=221.5)])
+    p = build_picks([g], NOW)
+    assert [x["market"] for x in p] == ["moneyline", "total"]
+    assert len({x["pick_id"] for x in p}) == 2
+
+
 # ── filter ──
 @pytest.mark.parametrize("price,ok", [(-799, False), (-800, True), (-1000, True), (-1200, True), (-1201, False), (150, False)])
 def test_price_boundaries(price, ok):
@@ -76,7 +115,7 @@ def test_started_and_other_day_excluded():
 
 def test_favorite_side_only_and_one_sided_excluded():
     away_fav = aggregate_game(game("a", [B("DK", 700, -900)], home="Home", away="Away"))
-    assert away_fav.favorite == "Away" and away_fav.best_price == -900
+    assert away_fav.favorite == "Away ML" and away_fav.best_price == -900
     assert aggregate_game(game("b", [B("DK", -1000, None)])) is None
 
 
@@ -220,6 +259,19 @@ def test_parse_espn_skips_started_and_no_odds():
     assert providers.parse_espn_event(ev, "NBA") is None
 
 
+def test_parse_espn_spread_and_total():
+    import copy
+    ev = copy.deepcopy(ESPN_EVENT)
+    ev["competitions"][0]["odds"][0]["pointSpread"] = {
+        "home": {"close": {"line": "+17.5", "odds": "+650"}}, "away": {"close": {"line": "-17.5", "odds": "-1000"}}}
+    ev["competitions"][0]["odds"][0]["total"] = {
+        "over": {"close": {"line": "o217.5", "odds": "-115"}}, "under": {"close": {"line": "u217.5", "odds": "-105"}}}
+    g = providers.parse_espn_event(ev, "NBA")
+    by = {b.market: b for b in g.lines}
+    assert (by["spread"].line, by["spread"].home_ml, by["spread"].away_ml) == (17.5, 650, -1000)
+    assert (by["total"].line, by["total"].home_ml, by["total"].away_ml) == (217.5, -115, -105)
+
+
 def test_league_mapping():
     assert set(providers.ESPN_LEAGUES) == {"NFL", "NCAAF", "NBA", "NCAAB"}
 
@@ -251,6 +303,7 @@ def test_api_mock_order_and_range(client):
         assert 2 <= len(p["rationale"]) <= 4
     ids = {p["game_id"] for p in picks}
     assert not ids & {"NBA:m5", "NFL:m6", "NCAAB:m7", "NBA:m8", "NFL:m9"}
+    assert {p["market"] for p in picks if p["game_id"] == "NBA:m10"} == {"spread", "total"}
 
 
 async def _async(v):
