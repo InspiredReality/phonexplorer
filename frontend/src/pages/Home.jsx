@@ -40,10 +40,7 @@ function Home() {
         <button className="home-btn home-btn--one-to-one-m" onClick={() => navigate('/1to1m')}>
           1to1M
         </button>
-        <button
-          className="home-btn home-btn--chuggler"
-          onClick={() => window.open('https://chuggler.inspiredreality.space/', '_blank', 'noopener,noreferrer')}
-        >
+        <button className="home-btn home-btn--chuggler" onClick={() => navigate('/chuggler')}>
           Chuggler
         </button>
       </div>
