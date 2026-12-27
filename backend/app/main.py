@@ -14,7 +14,7 @@ from app.config import settings
 from app.db import Base, SessionLocal, engine
 from app.models.scene_object import SceneObject
 from app.models import sticker as _sticker_models  # noqa: F401 — registers Image/Tag with Base
-from app.routers import bets, bett_stuff, data, monday, nfl, objects, org_obs, realities, stickers, tags, admin_stickers
+from app.routers import bets, bett_stuff, data, monday, nfl, objects, org_obs, realities, stickers, tags, admin_stickers, one_to_one_m
 from app.services import bett_migrations, github_sync
 from app.services.http_client import client
 
@@ -175,6 +175,7 @@ app.include_router(org_obs.router)
 app.include_router(bets.router)
 app.include_router(bett_stuff.router)
 app.include_router(nfl.router)
+app.include_router(one_to_one_m.router)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
 _UPLOADS_DIR = Path("uploads")

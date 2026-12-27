@@ -37,6 +37,9 @@ function Home() {
         <button className="home-btn home-btn--bett-stuff" onClick={() => navigate('/bett-stuff')}>
           Bett Stuff
         </button>
+        <button className="home-btn home-btn--one-to-one-m" onClick={() => navigate('/1to1m')}>
+          1to1M
+        </button>
       </div>
     </div>
   );

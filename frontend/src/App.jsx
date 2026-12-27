@@ -9,6 +9,7 @@ import StickersPage from './pages/StickersPage';
 import MyBets from './pages/MyBets';
 import BettStuff from './pages/BettStuff';
 import BettStuffStats from './pages/BettStuffStats';
+import OneToOneM from './pages/OneToOneM';
 
 import Realities from './pages/Realities'
 import OrgLevels  from './pages/OrgLevels'
@@ -34,6 +35,7 @@ function App() {
         <Route path="/my-bets" element={<MyBets />} />
         <Route path="/bett-stuff" element={<BettStuff />} />
         <Route path="/bett-stuff-stats" element={<BettStuffStats />} />
+        <Route path="/1to1m" element={<OneToOneM />} />
 
         <Route path="/realities"    element={<Realities />} />
         <Route path="/realities/:id" element={<OrgLevels />} />
