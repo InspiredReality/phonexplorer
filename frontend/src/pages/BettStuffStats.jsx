@@ -1,31 +1,41 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import BettSummaryBar from '../components/BettSummaryBar';
+import BettTagFilter from '../components/BettTagFilter';
+import DayBetsModal from '../components/DayBetsModal';
 import {
   allBettingWeeks,
   amountClass,
   collectKnownTags,
   currentBettingWeekDays,
   formatMoneyShort,
-  loadEntries,
   loadWeeklyGoal,
-  persistEntries,
-  reconcileEntriesWithApi,
-  rowHasTag,
+  rowHasAnyTag,
   saveWeeklyGoal,
   sumProfit,
+  syncEntries,
+  useBettEntries,
 } from './bettStuffData';
 import './BettStuff.css';
 
 // Green once the week hits its goal, white if it's still positive but short
 // of the goal, red if the week is in the red.
+// Filters are multi-select: nothing selected means no restriction.
+const matchesAny = (selected, value) => selected.length === 0 || selected.includes(value);
+
+const SPORTS = ['NFL', 'NCAAF', 'NBA', 'NCAAB', 'Other'];
+const WHENS = ['pregame', 'live'];
+const WHEN_LABEL = { pregame: 'Pregame', live: 'Live' };
+const TYPES = ['single', 'two', 'three'];
+const TYPE_LABEL = { single: 'Single', two: '2 Picks', three: '3+' };
+
 function goalValueClass(weekProfit, goalValue) {
   if (weekProfit >= goalValue) return 'bett-stats-amount-good';
   if (weekProfit < 0) return 'bett-stats-amount-bad';
   return 'bett-stats-amount-neutral';
 }
 
-function WeekRow({ week, rowsFor, goalValue }) {
+function WeekRow({ week, rowsFor, goalValue, onOpenDay }) {
   const dayProfits = week.map((d) => ({ ...d, profit: sumProfit(rowsFor(d.dateKey)) }));
   const weekProfit = dayProfits.reduce((total, d) => total + d.profit, 0);
 
@@ -40,11 +50,26 @@ function WeekRow({ week, rowsFor, goalValue }) {
           {formatMoneyShort(weekProfit)}
         </span>
       </div>
-      {dayProfits.map((d) => (
-        <div key={d.dateKey} className="bett-stats-cell bett-stats-cell-day">
+      {dayProfits.map((d) => {
+        const value = (
           <span className={`bett-stats-cell-value ${amountClass(d.profit)}`}>{formatMoneyShort(d.profit)}</span>
-        </div>
-      ))}
+        );
+        // A day with bets opens a pop-up listing them; an empty day does nothing.
+        return rowsFor(d.dateKey).length > 0 ? (
+          <button
+            key={d.dateKey}
+            type="button"
+            className="bett-stats-cell bett-stats-cell-day bett-stats-cell-clickable"
+            onClick={() => onOpenDay(d.dateKey)}
+          >
+            {value}
+          </button>
+        ) : (
+          <div key={d.dateKey} className="bett-stats-cell bett-stats-cell-day">
+            {value}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -54,28 +79,18 @@ function BettStuffStats() {
   // The bottom summary bar always tracks just the current week; the grid
   // below shows every week back through the earliest logged day.
   const [summaryDays] = useState(currentBettingWeekDays);
-  // Local storage hydrates the first paint; the database fetch then
-  // overwrites it as the source of truth (and refreshes the cache), so
-  // this matches whatever the picks page has saved from any browser.
-  const [entries, setEntries] = useState(loadEntries);
+  // Shared offline-first store: same data the picks page just used, so
+  // navigating here shows it instantly; the sync only hits the API if stale.
+  const { entries } = useBettEntries();
   const [weeklyGoal, setWeeklyGoal] = useState(loadWeeklyGoal);
-  const [tagFilter, setTagFilter] = useState('');
+  const [tagFilter, setTagFilter] = useState([]);
+  const [sportFilter, setSportFilter] = useState([]);
+  const [whenFilter, setWhenFilter] = useState([]);
+  const [typeFilter, setTypeFilter] = useState([]);
+  const [openDay, setOpenDay] = useState(null);
 
   useEffect(() => {
-    let cancelled = false;
-    // Anything only in this browser's local cache (e.g. bets logged before
-    // database sync existed here) gets pushed up as part of this call, so
-    // it isn't lost once the database becomes the source of truth.
-    reconcileEntriesWithApi(loadEntries())
-      .then((merged) => {
-        if (cancelled) return;
-        setEntries(merged);
-        persistEntries(merged);
-      })
-      .catch((err) => console.error('Failed to load bets from database, using local cache:', err));
-    return () => {
-      cancelled = true;
-    };
+    syncEntries();
   }, []);
 
   const knownTags = collectKnownTags(entries);
@@ -83,10 +98,21 @@ function BettStuffStats() {
   // the bottom summary bar (Table/Day/Week) always reflects everything.
   const rowsFor = (dateKey) => {
     const rows = entries[dateKey] || [];
-    return tagFilter ? rows.filter((row) => rowHasTag(row, tagFilter)) : rows;
+    return rows.filter(
+      (row) =>
+        rowHasAnyTag(row, tagFilter) &&
+        matchesAny(sportFilter, row.sport || 'NFL') &&
+        matchesAny(whenFilter, row.when || 'pregame') &&
+        matchesAny(typeFilter, row.betType || 'single')
+    );
   };
   const weeks = allBettingWeeks(entries);
   const goalValue = parseFloat(weeklyGoal) || 0;
+  // Everything across every week shown, so it follows the active filters like the grid does.
+  const allWeeksTotal = weeks.reduce(
+    (total, week) => total + week.reduce((weekTotal, d) => weekTotal + sumProfit(rowsFor(d.dateKey)), 0),
+    0
+  );
 
   const handleGoalChange = (value) => {
     setWeeklyGoal(value);
@@ -94,24 +120,58 @@ function BettStuffStats() {
   };
 
   return (
-    <div className="bett-page">
+    <div className="bett-page bett-page-stats">
       <button className="bett-back-btn" onClick={() => navigate('/')}>← Back</button>
       <h1 className="bett-heading">Bett Stuff Stats</h1>
 
       <div className="bett-goal-row">
         <span className="bett-goal-label">Tag</span>
-        <select
-          className="bett-select-input bett-tag-filter-select"
-          value={tagFilter}
-          onChange={(e) => setTagFilter(e.target.value)}
-        >
-          <option value="">All Tags</option>
-          {knownTags.map((tag) => (
-            <option key={tag} value={tag}>
-              {tag}
-            </option>
-          ))}
-        </select>
+        <BettTagFilter tags={knownTags} selected={tagFilter} onChange={setTagFilter} />
+      </div>
+
+      <div className="bett-filter-row">
+        <div className="bett-filter-cell">
+          <span className="bett-goal-label">Sport</span>
+          <BettTagFilter tags={SPORTS} selected={sportFilter} onChange={setSportFilter} allLabel="All" />
+        </div>
+        <div className="bett-filter-cell">
+          <span className="bett-goal-label">When</span>
+          <BettTagFilter
+            tags={WHENS}
+            selected={whenFilter}
+            onChange={setWhenFilter}
+            allLabel="All"
+            formatLabel={(v) => WHEN_LABEL[v]}
+          />
+        </div>
+        <div className="bett-filter-cell">
+          <span className="bett-goal-label">Type</span>
+          <BettTagFilter
+            tags={TYPES}
+            selected={typeFilter}
+            onChange={setTypeFilter}
+            allLabel="All"
+            formatLabel={(v) => TYPE_LABEL[v]}
+          />
+        </div>
+      </div>
+
+      <div className="bett-stats-header-row">
+        <div className="bett-stats-header-cell bett-stats-header-week bett-stats-header-total">
+          <span className={`bett-stats-header-total-value ${amountClass(allWeeksTotal)}`}>{formatMoneyShort(allWeeksTotal)}</span>
+        </div>
+        {weeks[0].map((d) => (
+          <div key={d.dayName} className="bett-stats-header-cell">{d.dayName.slice(0, 3)}</div>
+        ))}
+      </div>
+
+      <div className="bett-stats-weeks">
+        {weeks.map((week) => (
+          <WeekRow key={week[0].dateKey} week={week} rowsFor={rowsFor} goalValue={goalValue} onOpenDay={setOpenDay} />
+        ))}
+      </div>
+
+      <div className="bett-goal-row bett-goal-row-bottom">
         <span className="bett-goal-label">Weekly Profit Goal</span>
         <input
           type="number"
@@ -123,18 +183,7 @@ function BettStuffStats() {
         />
       </div>
 
-      <div className="bett-stats-header-row">
-        <div className="bett-stats-header-cell bett-stats-header-week" />
-        {weeks[0].map((d) => (
-          <div key={d.dayName} className="bett-stats-header-cell">{d.dayName.slice(0, 3)}</div>
-        ))}
-      </div>
-
-      <div className="bett-stats-weeks">
-        {weeks.map((week) => (
-          <WeekRow key={week[0].dateKey} week={week} rowsFor={rowsFor} goalValue={goalValue} />
-        ))}
-      </div>
+      {openDay && <DayBetsModal dateKey={openDay} rows={rowsFor(openDay)} onClose={() => setOpenDay(null)} />}
 
       <BettSummaryBar days={summaryDays} entries={entries} activePage="stats" />
     </div>

@@ -124,3 +124,13 @@
   background: #eab308;
   color: #ffffff;
 }
+
+.home-btn--one-to-one-m {
+  border-color: #22c55e;
+  color: #22c55e;
+}
+
+.home-btn--one-to-one-m:hover {
+  background: #22c55e;
+  color: #ffffff;
+}

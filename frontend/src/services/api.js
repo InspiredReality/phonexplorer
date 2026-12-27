@@ -40,3 +40,10 @@ export function getUploadUrl(path) {
   if (!path) return null;
   return `${BASE}/uploads/${path}`;
 }
+
+// Node photos are served by the API (image_path is already an "/api/..." URL); older
+// values are file paths under /uploads.
+export function getImageUrl(path) {
+  if (!path) return null;
+  return path.startsWith('/api/') ? `${BASE}${path}` : getUploadUrl(path);
+}

@@ -13,7 +13,7 @@ from app.models.bet_entry import BetEntry
 
 router = APIRouter(prefix="/api/bets", tags=["bets"])
 
-WEEK_COUNT = 15
+WEEK_COUNT = 18
 # Seeds bet_team_standings on first use so the initial order matches the
 # frontend's hard-coded TEAMS list (bets-app/src/teams.js) until an admin
 # reorders it.
