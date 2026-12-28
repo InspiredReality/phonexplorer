@@ -140,32 +140,47 @@ export function summarizeFinals(finals) {
   return summaries;
 }
 
-// Game-day events for a matchup chart. The timestamps are the scraper host's
-// wall-clock time (stored without a zone), so weekday/time are read as stored.
-// Only Thursday, Sunday and Monday snapshots are kept, and a snapshot becomes
-// an event only if either team's score differs from the previous event (the
-// first kept snapshot always is, as the starting point). Scores at each event
-// are each team's latest value up to then, so an off-day correction still
-// shows up at the next game day. The chart spaces events evenly instead of by
-// clock time, so quiet stretches take no room.
-const GAME_DAYS = new Set([4, 0, 1]); // Thu, Sun, Mon (Date#getUTCDay)
+// Game-day layout for a matchup chart: always three fixed sections, Thursday,
+// Sunday and Monday, so every week's chart is laid out identically no matter
+// how much data it has. The snapshot timestamps are the scraper host's
+// wall-clock time (stored without a zone), so weekday is read as stored.
+//
+// Within a section, a snapshot only becomes an event if either team's score
+// differs from the previous one; each team's score is its latest value up to
+// then, so an off-day correction still shows up at the next game day. A
+// section with no data carries the previous score across, flat.
+export const GAME_ZONES = [
+  { day: 'Thu', weekday: 4, start: 0, width: 0.2 },
+  { day: 'Sun', weekday: 0, start: 0.2, width: 0.5 },
+  { day: 'Mon', weekday: 1, start: 0.7, width: 0.3 },
+];
 
-export function buildGameEvents(teams) {
+export function buildGameZones(teams) {
   const times = [...new Set(teams.flatMap((t) => t.points.map((p) => p.timeMs)))].sort((a, b) => a - b);
   const cursors = teams.map(() => 0);
   const current = teams.map(() => 0);
-  const events = [];
+  const zones = GAME_ZONES.map((zone) => ({ ...zone, startPts: null, events: [] }));
+
   for (const timeMs of times) {
+    const zone = zones.find((z) => z.weekday === new Date(timeMs).getUTCDay());
+    if (zone && zone.startPts === null) zone.startPts = [...current];
     teams.forEach((team, i) => {
       while (cursors[i] < team.points.length && team.points[cursors[i]].timeMs <= timeMs) {
         current[i] = team.points[cursors[i]].fantasyPts;
         cursors[i] += 1;
       }
     });
-    if (!GAME_DAYS.has(new Date(timeMs).getUTCDay())) continue;
-    const last = events[events.length - 1];
-    if (last && last.pts.every((v, i) => v === current[i])) continue;
-    events.push({ timeMs, pts: [...current] });
+    if (!zone) continue;
+    const prev = zone.events.length ? zone.events[zone.events.length - 1].pts : zone.startPts;
+    if (prev.every((v, i) => v === current[i])) continue;
+    zone.events.push({ timeMs, pts: [...current] });
   }
-  return events;
+
+  // Zones with no snapshots at all carry the previous zone's final scores.
+  let carried = teams.map(() => 0);
+  for (const zone of zones) {
+    if (zone.startPts === null) zone.startPts = [...carried];
+    carried = zone.events.length ? zone.events[zone.events.length - 1].pts : zone.startPts;
+  }
+  return zones;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildGameEvents, loadFinalScores, loadStatsWeeks, summarizeFinals } from './statsData';
+import { buildGameZones, loadFinalScores, loadStatsWeeks, summarizeFinals } from './statsData';
 import { formatWeekRange, useSeason } from './season';
 import ChugglerHeader from './ChugglerHeader';
 import { TEAMS } from './teams';
@@ -62,39 +62,42 @@ function MatchupChart({ teams }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   const svgRef = useRef(null);
 
-  const events = buildGameEvents(teams);
-  if (events.length === 0) return null;
+  const zones = buildGameZones(teams);
 
-  const maxPts = Math.max(...events.flatMap((e) => e.pts));
-  const yMax = Math.max(Y_MIN_TOP, Math.ceil(maxPts / 20) * 20);
-  const plotHeight = CHART_HEIGHT - PAD.top - PAD.bottom;
-
-  const xScale = (i) => (events.length === 1 ? CHART_WIDTH / 2 : (i / (events.length - 1)) * CHART_WIDTH);
-  const yScale = (v) => PAD.top + plotHeight - (v / yMax) * plotHeight;
-
-  // First event of each game day: where its label and divider go.
-  const dayStarts = events
-    .map((e, i) => ({ i, day: dayName(e.timeMs), key: Math.floor(e.timeMs / 86400000) }))
-    .filter((d, idx, all) => idx === 0 || d.key !== all[idx - 1].key);
-
-  // Labels sit at their day's first event, nudged right where a quiet day
-  // (e.g. a short Thursday) would otherwise put two labels on top of each other.
-  const MIN_LABEL_GAP = 0.17;
-  let prevPos = -Infinity;
-  const dayLabels = dayStarts.map((d) => {
-    const pos = Math.max(xScale(d.i) / CHART_WIDTH, prevPos + MIN_LABEL_GAP);
-    prevPos = pos;
-    return { ...d, pos };
+  // Each zone owns a fixed slice of the width (Thu / Sun / Mon, the same every
+  // week); its events are spread evenly across it, ending at the zone's right
+  // edge. The line starts each zone from the score carried in.
+  const fx = (frac) => frac * CHART_WIDTH;
+  const flat = []; // every real event, left to right, for hover
+  const linePoints = []; // { x, pts } including each zone's start/end
+  zones.forEach((zone) => {
+    linePoints.push({ x: fx(zone.start), pts: zone.startPts });
+    zone.events.forEach((event, i) => {
+      const x = fx(zone.start + ((i + 1) / zone.events.length) * zone.width);
+      flat.push({ ...event, x });
+      linePoints.push({ x, pts: event.pts });
+    });
+    if (!zone.events.length) linePoints.push({ x: fx(zone.start + zone.width), pts: zone.startPts });
   });
 
+  const maxPts = Math.max(...linePoints.flatMap((p) => p.pts));
+  const yMax = Math.max(Y_MIN_TOP, Math.ceil(maxPts / 20) * 20);
+  const plotHeight = CHART_HEIGHT - PAD.top - PAD.bottom;
+  const yScale = (v) => PAD.top + plotHeight - (v / yMax) * plotHeight;
+
   const handleMove = (event) => {
+    if (!flat.length) return;
     const rect = svgRef.current.getBoundingClientRect();
     const clientX = event.touches ? event.touches[0].clientX : event.clientX;
-    const frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    setHoverIdx(Math.round(frac * (events.length - 1)));
+    const x = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * CHART_WIDTH;
+    let best = 0;
+    flat.forEach((e, i) => {
+      if (Math.abs(e.x - x) < Math.abs(flat[best].x - x)) best = i;
+    });
+    setHoverIdx(best);
   };
 
-  const hovered = hoverIdx != null ? events[hoverIdx] : null;
+  const hovered = hoverIdx != null ? flat[hoverIdx] : null;
 
   return (
     <div className="stats-chart-wrap">
@@ -112,30 +115,24 @@ function MatchupChart({ teams }) {
           {Y_TICKS.map((v) => (
             <line key={v} className="stats-gridline" x1={0} x2={CHART_WIDTH} y1={yScale(v)} y2={yScale(v)} />
           ))}
-          {dayStarts.slice(1).map((d) => (
+          {zones.slice(1).map((zone) => (
             <line
-              key={d.i}
+              key={zone.day}
               className="stats-day-divider"
-              x1={xScale(d.i)}
-              x2={xScale(d.i)}
+              x1={fx(zone.start)}
+              x2={fx(zone.start)}
               y1={PAD.top}
               y2={CHART_HEIGHT - PAD.bottom}
             />
           ))}
 
           {teams.map((team, i) => {
-            const path = events.map((e, idx) => `${idx === 0 ? 'M' : 'L'}${xScale(idx)},${yScale(e.pts[i])}`).join(' ');
+            const path = linePoints.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x},${yScale(p.pts[i])}`).join(' ');
             return <path key={team.name} d={path} className="stats-series-line" style={{ stroke: SERIES_COLORS[i] }} />;
           })}
 
           {hovered && (
-            <line
-              className="stats-crosshair"
-              x1={xScale(hoverIdx)}
-              x2={xScale(hoverIdx)}
-              y1={PAD.top}
-              y2={CHART_HEIGHT - PAD.bottom}
-            />
+            <line className="stats-crosshair" x1={hovered.x} x2={hovered.x} y1={PAD.top} y2={CHART_HEIGHT - PAD.bottom} />
           )}
         </svg>
 
@@ -144,9 +141,9 @@ function MatchupChart({ teams }) {
             {v}
           </span>
         ))}
-        {dayLabels.map((d) => (
-          <span key={d.i} className="stats-axis-x" style={{ left: `${d.pos * 100}%` }}>
-            {d.day}
+        {zones.map((zone) => (
+          <span key={zone.day} className="stats-axis-x" style={{ left: `${zone.start * 100}%` }}>
+            {zone.day}
           </span>
         ))}
 
@@ -160,7 +157,7 @@ function MatchupChart({ teams }) {
               color={SERIES_COLORS[i]}
               className="stats-hover-logo"
               style={{
-                left: `${(xScale(hoverIdx) / CHART_WIDTH) * 100}%`,
+                left: `${(hovered.x / CHART_WIDTH) * 100}%`,
                 top: `${(yScale(hovered.pts[i]) / CHART_HEIGHT) * 100}%`,
               }}
             />
@@ -170,9 +167,9 @@ function MatchupChart({ teams }) {
           <div
             className="stats-tooltip"
             style={{
-              left: `${(xScale(hoverIdx) / CHART_WIDTH) * 100}%`,
+              left: `${(hovered.x / CHART_WIDTH) * 100}%`,
               // Flip to the left of the crosshair on the right half so it isn't clipped.
-              transform: xScale(hoverIdx) > CHART_WIDTH / 2 ? 'translateX(calc(-100% - 8px))' : 'translateX(8px)',
+              transform: hovered.x > CHART_WIDTH / 2 ? 'translateX(calc(-100% - 8px))' : 'translateX(8px)',
             }}
           >
             <div className="stats-tooltip-time">{formatTooltipTime(hovered.timeMs)}</div>
