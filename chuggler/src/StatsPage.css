@@ -205,7 +205,7 @@
 
 .stats-chart-wrap {
   /* Gutters for the axis labels that sit outside the plot. */
-  padding: 14px 14px 36px 52px;
+  padding: 14px 28px 36px 52px;
 }
 
 .stats-plot {
@@ -229,15 +229,15 @@
 
 .stats-axis-x {
   top: calc(100% + 8px);
+  transform: translateX(-50%);
   white-space: nowrap;
 }
 
-.stats-axis-x-start {
-  left: 0;
-}
-
-.stats-axis-x-end {
-  right: 0;
+.stats-day-divider {
+  stroke: #303030;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
 }
 
 .stats-chart-svg {

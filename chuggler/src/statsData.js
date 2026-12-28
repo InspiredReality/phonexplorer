@@ -139,3 +139,33 @@ export function summarizeFinals(finals) {
   }
   return summaries;
 }
+
+// Game-day events for a matchup chart. The timestamps are the scraper host's
+// wall-clock time (stored without a zone), so weekday/time are read as stored.
+// Only Thursday, Sunday and Monday snapshots are kept, and a snapshot becomes
+// an event only if either team's score differs from the previous event (the
+// first kept snapshot always is, as the starting point). Scores at each event
+// are each team's latest value up to then, so an off-day correction still
+// shows up at the next game day. The chart spaces events evenly instead of by
+// clock time, so quiet stretches take no room.
+const GAME_DAYS = new Set([4, 0, 1]); // Thu, Sun, Mon (Date#getUTCDay)
+
+export function buildGameEvents(teams) {
+  const times = [...new Set(teams.flatMap((t) => t.points.map((p) => p.timeMs)))].sort((a, b) => a - b);
+  const cursors = teams.map(() => 0);
+  const current = teams.map(() => 0);
+  const events = [];
+  for (const timeMs of times) {
+    teams.forEach((team, i) => {
+      while (cursors[i] < team.points.length && team.points[cursors[i]].timeMs <= timeMs) {
+        current[i] = team.points[cursors[i]].fantasyPts;
+        cursors[i] += 1;
+      }
+    });
+    if (!GAME_DAYS.has(new Date(timeMs).getUTCDay())) continue;
+    const last = events[events.length - 1];
+    if (last && last.pts.every((v, i) => v === current[i])) continue;
+    events.push({ timeMs, pts: [...current] });
+  }
+  return events;
+}

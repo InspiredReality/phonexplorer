@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { loadFinalScores, loadStatsWeeks, summarizeFinals } from './statsData';
+import { buildGameEvents, loadFinalScores, loadStatsWeeks, summarizeFinals } from './statsData';
 import { formatWeekRange, useSeason } from './season';
 import ChugglerHeader from './ChugglerHeader';
 import { TEAMS } from './teams';
@@ -26,33 +26,24 @@ const CHART_HEIGHT = 220;
 // squashed by the stretched SVG); the SVG itself is just the plot area.
 const PAD = { top: 8, right: 0, bottom: 8, left: 0 };
 
-function formatAxisDate(timeMs) {
-  return new Date(timeMs).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' });
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// The stored timestamps are wall-clock, so read them back in UTC (no shift).
+function dayName(timeMs) {
+  return DAY_NAMES[new Date(timeMs).getUTCDay()];
 }
 
 function formatTooltipTime(timeMs) {
-  return new Date(timeMs).toLocaleString('en-US', {
-    weekday: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  const d = new Date(timeMs);
+  const hour = d.getUTCHours() % 12 || 12;
+  const minute = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${dayName(timeMs)} ${hour}:${minute} ${d.getUTCHours() < 12 ? 'AM' : 'PM'}`;
 }
 
-// Nearest point to targetMs in a points array already sorted by timeMs.
-function nearestPoint(points, targetMs) {
-  if (!points.length) return null;
-  let lo = 0;
-  let hi = points.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (points[mid].timeMs < targetMs) lo = mid + 1;
-    else hi = mid;
-  }
-  if (lo > 0 && Math.abs(points[lo - 1].timeMs - targetMs) <= Math.abs(points[lo].timeMs - targetMs)) {
-    return points[lo - 1];
-  }
-  return points[lo];
-}
+// Fixed y scale for every chart: ticks at 0 / 100 / 200, with headroom above
+// 200 so bigger scores rise a bit above the top line (more only if needed).
+const Y_TICKS = [0, 100, 200];
+const Y_MIN_TOP = 240;
 
 function WeekAccordion({ label, meta, expanded, onToggle, children }) {
   return (
@@ -68,127 +59,132 @@ function WeekAccordion({ label, meta, expanded, onToggle, children }) {
 }
 
 function MatchupChart({ teams }) {
-  const [hoverMs, setHoverMs] = useState(null);
+  const [hoverIdx, setHoverIdx] = useState(null);
   const svgRef = useRef(null);
 
-  const allPoints = teams.flatMap((t) => t.points);
-  if (allPoints.length === 0) return null;
+  const events = buildGameEvents(teams);
+  if (events.length === 0) return null;
 
-  const xMin = Math.min(...allPoints.map((p) => p.timeMs));
-  const xMax = Math.max(...allPoints.map((p) => p.timeMs));
-  const yValues = allPoints.map((p) => p.fantasyPts);
-  const yMin = Math.min(0, ...yValues);
-  const yMaxRaw = Math.max(1, ...yValues);
-  const yMax = Math.ceil(yMaxRaw / 10) * 10;
-
-  const plotWidth = CHART_WIDTH - PAD.left - PAD.right;
+  const maxPts = Math.max(...events.flatMap((e) => e.pts));
+  const yMax = Math.max(Y_MIN_TOP, Math.ceil(maxPts / 20) * 20);
   const plotHeight = CHART_HEIGHT - PAD.top - PAD.bottom;
 
-  const xScale = (t) => PAD.left + (xMax === xMin ? 0 : ((t - xMin) / (xMax - xMin)) * plotWidth);
-  const yScale = (v) => PAD.top + plotHeight - ((v - yMin) / (yMax - yMin || 1)) * plotHeight;
+  const xScale = (i) => (events.length === 1 ? CHART_WIDTH / 2 : (i / (events.length - 1)) * CHART_WIDTH);
+  const yScale = (v) => PAD.top + plotHeight - (v / yMax) * plotHeight;
+
+  // First event of each game day: where its label and divider go.
+  const dayStarts = events
+    .map((e, i) => ({ i, day: dayName(e.timeMs), key: Math.floor(e.timeMs / 86400000) }))
+    .filter((d, idx, all) => idx === 0 || d.key !== all[idx - 1].key);
+
+  // Labels sit at their day's first event, nudged right where a quiet day
+  // (e.g. a short Thursday) would otherwise put two labels on top of each other.
+  const MIN_LABEL_GAP = 0.17;
+  let prevPos = -Infinity;
+  const dayLabels = dayStarts.map((d) => {
+    const pos = Math.max(xScale(d.i) / CHART_WIDTH, prevPos + MIN_LABEL_GAP);
+    prevPos = pos;
+    return { ...d, pos };
+  });
 
   const handleMove = (event) => {
     const rect = svgRef.current.getBoundingClientRect();
     const clientX = event.touches ? event.touches[0].clientX : event.clientX;
-    const fracX = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    const svgX = fracX * CHART_WIDTH;
-    const t = xMin + ((svgX - PAD.left) / plotWidth) * (xMax - xMin);
-    setHoverMs(Math.min(xMax, Math.max(xMin, t)));
+    const frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    setHoverIdx(Math.round(frac * (events.length - 1)));
   };
 
-  const yTicks = [yMin, (yMin + yMax) / 2, yMax];
+  const hovered = hoverIdx != null ? events[hoverIdx] : null;
 
   return (
     <div className="stats-chart-wrap">
       <div className="stats-plot">
-      <svg
-        ref={svgRef}
-        className="stats-chart-svg"
-        viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-        preserveAspectRatio="none"
-        onMouseMove={handleMove}
-        onTouchMove={handleMove}
-        onMouseLeave={() => setHoverMs(null)}
-        onTouchEnd={() => setHoverMs(null)}
-      >
-        {yTicks.map((v, i) => (
-          <line
-            key={i}
-            className="stats-gridline"
-            x1={PAD.left}
-            x2={CHART_WIDTH - PAD.right}
-            y1={yScale(v)}
-            y2={yScale(v)}
-          />
-        ))}
-        {teams.map((team, i) => {
-          const path = team.points.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${xScale(p.timeMs)},${yScale(p.fantasyPts)}`).join(' ');
-          return <path key={team.name} d={path} className="stats-series-line" style={{ stroke: SERIES_COLORS[i] }} />;
-        })}
-
-        {hoverMs != null && (
-          <>
+        <svg
+          ref={svgRef}
+          className="stats-chart-svg"
+          viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+          preserveAspectRatio="none"
+          onMouseMove={handleMove}
+          onTouchMove={handleMove}
+          onMouseLeave={() => setHoverIdx(null)}
+          onTouchEnd={() => setHoverIdx(null)}
+        >
+          {Y_TICKS.map((v) => (
+            <line key={v} className="stats-gridline" x1={0} x2={CHART_WIDTH} y1={yScale(v)} y2={yScale(v)} />
+          ))}
+          {dayStarts.slice(1).map((d) => (
             <line
-              className="stats-crosshair"
-              x1={xScale(hoverMs)}
-              x2={xScale(hoverMs)}
+              key={d.i}
+              className="stats-day-divider"
+              x1={xScale(d.i)}
+              x2={xScale(d.i)}
               y1={PAD.top}
               y2={CHART_HEIGHT - PAD.bottom}
             />
-          </>
-        )}
-      </svg>
+          ))}
 
-      {yTicks.map((v, i) => (
-        <span key={i} className="stats-axis-y" style={{ top: `${(yScale(v) / CHART_HEIGHT) * 100}%` }}>
-          {Math.round(v)}
-        </span>
-      ))}
-      <span className="stats-axis-x stats-axis-x-start">{formatAxisDate(xMin)}</span>
-      <span className="stats-axis-x stats-axis-x-end">{formatAxisDate(xMax)}</span>
+          {teams.map((team, i) => {
+            const path = events.map((e, idx) => `${idx === 0 ? 'M' : 'L'}${xScale(idx)},${yScale(e.pts[i])}`).join(' ');
+            return <path key={team.name} d={path} className="stats-series-line" style={{ stroke: SERIES_COLORS[i] }} />;
+          })}
 
-      {hoverMs != null &&
-        teams.map((team, i) => {
-          const pt = nearestPoint(team.points, hoverMs);
-          if (!pt) return null;
-          // Positioned in HTML (not SVG) because the chart's SVG is stretched
-          // non-uniformly, which would squash a logo drawn inside it.
-          return (
+          {hovered && (
+            <line
+              className="stats-crosshair"
+              x1={xScale(hoverIdx)}
+              x2={xScale(hoverIdx)}
+              y1={PAD.top}
+              y2={CHART_HEIGHT - PAD.bottom}
+            />
+          )}
+        </svg>
+
+        {Y_TICKS.map((v) => (
+          <span key={v} className="stats-axis-y" style={{ top: `${(yScale(v) / CHART_HEIGHT) * 100}%` }}>
+            {v}
+          </span>
+        ))}
+        {dayLabels.map((d) => (
+          <span key={d.i} className="stats-axis-x" style={{ left: `${d.pos * 100}%` }}>
+            {d.day}
+          </span>
+        ))}
+
+        {hovered &&
+          teams.map((team, i) => (
+            // Positioned in HTML (not SVG) because the chart's SVG is stretched
+            // non-uniformly, which would squash a logo drawn inside it.
             <TeamLogo
               key={team.name}
               name={team.name}
               color={SERIES_COLORS[i]}
               className="stats-hover-logo"
               style={{
-                left: `${(xScale(pt.timeMs) / CHART_WIDTH) * 100}%`,
-                top: `${(yScale(pt.fantasyPts) / CHART_HEIGHT) * 100}%`,
+                left: `${(xScale(hoverIdx) / CHART_WIDTH) * 100}%`,
+                top: `${(yScale(hovered.pts[i]) / CHART_HEIGHT) * 100}%`,
               }}
             />
-          );
-        })}
+          ))}
 
-      {hoverMs != null && (
-        <div
-          className="stats-tooltip"
-          style={{
-            left: `${(xScale(hoverMs) / CHART_WIDTH) * 100}%`,
-            // Flip to the left of the crosshair on the right half so it isn't clipped.
-            transform: xScale(hoverMs) > CHART_WIDTH / 2 ? 'translateX(calc(-100% - 8px))' : 'translateX(8px)',
-          }}
-        >
-          <div className="stats-tooltip-time">{formatTooltipTime(hoverMs)}</div>
-          {teams.map((team, i) => {
-            const pt = nearestPoint(team.points, hoverMs);
-            return (
+        {hovered && (
+          <div
+            className="stats-tooltip"
+            style={{
+              left: `${(xScale(hoverIdx) / CHART_WIDTH) * 100}%`,
+              // Flip to the left of the crosshair on the right half so it isn't clipped.
+              transform: xScale(hoverIdx) > CHART_WIDTH / 2 ? 'translateX(calc(-100% - 8px))' : 'translateX(8px)',
+            }}
+          >
+            <div className="stats-tooltip-time">{formatTooltipTime(hovered.timeMs)}</div>
+            {teams.map((team, i) => (
               <div key={team.name} className="stats-tooltip-row">
                 <TeamLogo name={team.name} color={SERIES_COLORS[i]} className="stats-tooltip-dot" />
                 <span className="stats-tooltip-name">{team.name}</span>
-                <span className="stats-tooltip-value">{pt ? pt.fantasyPts.toFixed(1) : '—'}</span>
+                <span className="stats-tooltip-value">{hovered.pts[i].toFixed(1)}</span>
               </div>
-            );
-          })}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -223,8 +219,8 @@ function MatchupCard({ matchupIndex, matchup, summary, finalScores }) {
                 </span>
               )}
               {summary?.lowNames.includes(team.name) && (
-                <span className="stats-badge stats-badge-low" title="Lowest score of the week">
-                  L
+                <span className="stats-badge stats-badge-low" title="Low score of the week">
+                  LS
                 </span>
               )}
             </span>
