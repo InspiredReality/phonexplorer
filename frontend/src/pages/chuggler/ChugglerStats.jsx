@@ -1,12 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadStatsWeeks } from './statsData';
 import ChugglerNav from './ChugglerNav';
+import { TEAMS } from './teams';
 import './ChugglerStats.css';
 
 // Two categorical slots from the app's validated dark-surface palette — fixed
 // per matchup (first team listed gets blue, second gets orange), never
 // reassigned by score or rank.
 const SERIES_COLORS = ['#338ced', '#e76624'];
+
+const LOGO_BY_NAME = new Map(TEAMS.map((team) => [team.name, team.logo]));
+
+// Round team logo, ringed in the team's line color so it still reads as the
+// key for its line. Falls back to a plain colored dot for an unknown name.
+function TeamLogo({ name, color, className, style }) {
+  const src = LOGO_BY_NAME.get(name);
+  if (!src) return <span className={className} style={{ ...style, background: color }} />;
+  return <img className={className} src={src} alt="" style={{ ...style, borderColor: color }} />;
+}
 
 const CHART_WIDTH = 600;
 const CHART_HEIGHT = 170;
@@ -143,23 +154,29 @@ function MatchupChart({ teams }) {
               y1={PAD.top}
               y2={CHART_HEIGHT - PAD.bottom}
             />
-            {teams.map((team, i) => {
-              const pt = nearestPoint(team.points, hoverMs);
-              if (!pt) return null;
-              return (
-                <circle
-                  key={team.name}
-                  cx={xScale(pt.timeMs)}
-                  cy={yScale(pt.fantasyPts)}
-                  r={4}
-                  className="chug-stats-hover-dot"
-                  style={{ fill: SERIES_COLORS[i] }}
-                />
-              );
-            })}
           </>
         )}
       </svg>
+
+      {hoverMs != null &&
+        teams.map((team, i) => {
+          const pt = nearestPoint(team.points, hoverMs);
+          if (!pt) return null;
+          // Positioned in HTML (not SVG) because the chart's SVG is stretched
+          // non-uniformly, which would squash a logo drawn inside it.
+          return (
+            <TeamLogo
+              key={team.name}
+              name={team.name}
+              color={SERIES_COLORS[i]}
+              className="chug-stats-hover-logo"
+              style={{
+                left: `${(xScale(pt.timeMs) / CHART_WIDTH) * 100}%`,
+                top: `${(yScale(pt.fantasyPts) / CHART_HEIGHT) * 100}%`,
+              }}
+            />
+          );
+        })}
 
       {hoverMs != null && (
         <div
@@ -171,7 +188,7 @@ function MatchupChart({ teams }) {
             const pt = nearestPoint(team.points, hoverMs);
             return (
               <div key={team.name} className="chug-stats-tooltip-row">
-                <span className="chug-stats-tooltip-dot" style={{ background: SERIES_COLORS[i] }} />
+                <TeamLogo name={team.name} color={SERIES_COLORS[i]} className="chug-stats-tooltip-dot" />
                 <span className="chug-stats-tooltip-name">{team.name}</span>
                 <span className="chug-stats-tooltip-value">{pt ? pt.fantasyPts.toFixed(1) : '—'}</span>
               </div>
@@ -202,7 +219,7 @@ function MatchupCard({ matchupIndex, matchup }) {
       <div className="chug-stats-matchup-teams">
         {matchup.teams.map((team, i) => (
           <div key={team.name} className={`chug-stats-team-score${team.name === winner ? ' chug-stats-team-score-winner' : ''}`}>
-            <span className="chug-stats-team-dot" style={{ background: SERIES_COLORS[i] }} />
+            <TeamLogo name={team.name} color={SERIES_COLORS[i]} className="chug-stats-team-dot" />
             <span className="chug-stats-team-name">{team.name}</span>
             <span className="chug-stats-team-points">{team.finalPts.toFixed(1)}</span>
           </div>
