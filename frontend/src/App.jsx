@@ -10,8 +10,7 @@ import MyBets from './pages/MyBets';
 import BettStuff from './pages/BettStuff';
 import BettStuffStats from './pages/BettStuffStats';
 import OneToOneM from './pages/OneToOneM';
-import ChugglerBets from './pages/chuggler/ChugglerBets';
-import ChugglerStats from './pages/chuggler/ChugglerStats';
+import Chuggler from './pages/Chuggler';
 
 import Realities from './pages/Realities'
 import OrgLevels  from './pages/OrgLevels'
@@ -38,8 +37,7 @@ function App() {
         <Route path="/bett-stuff" element={<BettStuff />} />
         <Route path="/bett-stuff-stats" element={<BettStuffStats />} />
         <Route path="/1to1m" element={<OneToOneM />} />
-        <Route path="/chuggler" element={<ChugglerBets />} />
-        <Route path="/chuggler/stats" element={<ChugglerStats />} />
+        <Route path="/chuggler/*" element={<Chuggler />} />
 
         <Route path="/realities"    element={<Realities />} />
         <Route path="/realities/:id" element={<OrgLevels />} />

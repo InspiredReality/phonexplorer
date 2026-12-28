@@ -3,37 +3,40 @@ import BetsPage from './BetsPage';
 import AdminPage from './AdminPage';
 import StatsPage from './StatsPage';
 import BottomNav from './BottomNav';
+import { BasePathContext } from './basePath';
 
-function normalizePath(pathname) {
-  return pathname.replace(/\/+$/, '') || '/';
+function normalizePath(pathname, basePath) {
+  const trimmed = pathname.replace(/\/+$/, '');
+  const local = basePath && trimmed.startsWith(basePath) ? trimmed.slice(basePath.length) : trimmed;
+  return local || '/';
 }
 
 // No router dependency needed for a handful of routes — just track the path
 // directly and push to history ourselves. /cheify is intentionally not
 // linked from anywhere in the UI, so it's kept out of the bottom nav.
-export default function App() {
-  const [path, setPath] = useState(() => normalizePath(window.location.pathname));
+export default function App({ basePath = '' }) {
+  const [path, setPath] = useState(() => normalizePath(window.location.pathname, basePath));
 
   useEffect(() => {
-    const onPopState = () => setPath(normalizePath(window.location.pathname));
+    const onPopState = () => setPath(normalizePath(window.location.pathname, basePath));
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [basePath]);
 
-  if (path === '/cheify') return <AdminPage />;
+  if (path === '/cheify') return <BasePathContext.Provider value={basePath}><AdminPage /></BasePathContext.Provider>;
 
   const navigateTo = (next) => {
     if (next === path) return;
-    window.history.pushState({}, '', next);
+    window.history.pushState({}, '', basePath + (next === '/' && basePath ? '' : next));
     setPath(next);
   };
 
   const active = path === '/stats' ? 'stats' : 'bets';
 
   return (
-    <>
+    <BasePathContext.Provider value={basePath}>
       {active === 'stats' ? <StatsPage /> : <BetsPage />}
       <BottomNav active={active} onNavigate={navigateTo} />
-    </>
+    </BasePathContext.Provider>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import api from './services/api';
+import { useBasePath } from './basePath';
 import { TEAMS, orderTeams } from './teams';
 import './BetsPage.css';
 
@@ -111,6 +112,7 @@ export default function BetsPage() {
   const pickSaveTimers = useRef({});
   const recentRows = useRef(new Set());
   const tapState = useRef({});
+  const basePath = useBasePath();
 
   // True on the third tap of the same target within TRIPLE_TAP_MS of each
   // other. Counted by hand because mobile Safari doesn't report a running
@@ -309,7 +311,7 @@ export default function BetsPage() {
         className="bets-heading"
         onClick={() => {
           // Hidden shortcut to the admin page: triple-click the title.
-          if (isTripleTap('title')) window.location.assign('/cheify');
+          if (isTripleTap('title')) window.location.assign(`${basePath}/cheify`);
         }}
       >
         Chuggler Bets
