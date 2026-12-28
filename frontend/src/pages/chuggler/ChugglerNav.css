@@ -1,0 +1,37 @@
+.chug-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  background: #111122;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 8px max(8px, env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-bottom));
+  z-index: 1000;
+}
+
+.chug-nav-btn {
+  flex: 1 1 0;
+  background: transparent;
+  border: none;
+  padding: 10px 0;
+  color: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background 0.15s, color 0.15s;
+}
+
+.chug-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.chug-nav-btn-active {
+  color: #facc15;
+  background: rgba(250, 204, 21, 0.08);
+}

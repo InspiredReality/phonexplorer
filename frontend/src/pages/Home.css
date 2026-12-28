@@ -134,3 +134,13 @@
   background: #22c55e;
   color: #ffffff;
 }
+
+.home-btn--chuggler {
+  border-color: #facc15;
+  color: #facc15;
+}
+
+.home-btn--chuggler:hover {
+  background: #facc15;
+  color: #0a0a0a;
+}
