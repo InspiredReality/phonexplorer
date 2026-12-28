@@ -117,7 +117,7 @@ function MatchupChart({ teams }) {
           ))}
           {zones.slice(1).map((zone) => (
             <line
-              key={zone.day}
+              key={zone.label}
               className="stats-day-divider"
               x1={fx(zone.start)}
               x2={fx(zone.start)}
@@ -142,8 +142,8 @@ function MatchupChart({ teams }) {
           </span>
         ))}
         {zones.map((zone) => (
-          <span key={zone.day} className="stats-axis-x" style={{ left: `${zone.start * 100}%` }}>
-            {zone.day}
+          <span key={zone.label} className="stats-axis-x" style={{ left: `${(zone.start + zone.width / 2) * 100}%` }}>
+            {zone.label}
           </span>
         ))}
 

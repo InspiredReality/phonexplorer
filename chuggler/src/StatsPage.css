@@ -231,6 +231,8 @@
   top: calc(100% + 8px);
   transform: translateX(-50%);
   white-space: nowrap;
+  /* Five labels share the width, so they're a little smaller than the y numbers. */
+  font-size: 14px;
 }
 
 .stats-day-divider {

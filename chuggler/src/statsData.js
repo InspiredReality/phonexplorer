@@ -140,20 +140,36 @@ export function summarizeFinals(finals) {
   return summaries;
 }
 
-// Game-day layout for a matchup chart: always three fixed sections, Thursday,
-// Sunday and Monday, so every week's chart is laid out identically no matter
-// how much data it has. The snapshot timestamps are the scraper host's
-// wall-clock time (stored without a zone), so weekday is read as stored.
+// Game-window layout for a matchup chart: always five equal sections, so every
+// week's chart is laid out identically no matter how much data it has.
+//   TNF    Thursday
+//   Sun 1  Sunday before 3pm   (1pm ET games)
+//   Sun 4  Sunday 3pm - 7pm    (4pm ET games)
+//   SNF    Sunday from 7pm
+//   MNF    Monday
+// The snapshot timestamps are the scraper host's wall-clock time (Central,
+// stored without a zone — scoring surges at 7pm Thu/Mon and noon Sun), so the
+// windows below are in that clock.
 //
 // Within a section, a snapshot only becomes an event if either team's score
 // differs from the previous one; each team's score is its latest value up to
-// then, so an off-day correction still shows up at the next game day. A
+// then, so an off-window correction still shows up at the next window. A
 // section with no data carries the previous score across, flat.
-export const GAME_ZONES = [
-  { day: 'Thu', weekday: 4, start: 0, width: 0.2 },
-  { day: 'Sun', weekday: 0, start: 0.2, width: 0.5 },
-  { day: 'Mon', weekday: 1, start: 0.7, width: 0.3 },
-];
+export const GAME_ZONES = ['TNF', 'Sun 1', 'Sun 4', 'SNF', 'MNF'].map((label, i) => ({
+  label,
+  start: i * 0.2,
+  width: 0.2,
+}));
+
+function zoneIndexFor(timeMs) {
+  const d = new Date(timeMs);
+  const day = d.getUTCDay();
+  const hour = d.getUTCHours();
+  if (day === 4) return 0;
+  if (day === 0) return hour < 15 ? 1 : hour < 19 ? 2 : 3;
+  if (day === 1) return 4;
+  return -1;
+}
 
 export function buildGameZones(teams) {
   const times = [...new Set(teams.flatMap((t) => t.points.map((p) => p.timeMs)))].sort((a, b) => a - b);
@@ -162,7 +178,7 @@ export function buildGameZones(teams) {
   const zones = GAME_ZONES.map((zone) => ({ ...zone, startPts: null, events: [] }));
 
   for (const timeMs of times) {
-    const zone = zones.find((z) => z.weekday === new Date(timeMs).getUTCDay());
+    const zone = zones[zoneIndexFor(timeMs)];
     if (zone && zone.startPts === null) zone.startPts = [...current];
     teams.forEach((team, i) => {
       while (cursors[i] < team.points.length && team.points[cursors[i]].timeMs <= timeMs) {
