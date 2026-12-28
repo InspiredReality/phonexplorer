@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import api from './services/api';
 import { TEAMS, TEAM_ID_BY_NAME, orderTeams } from './teams';
 import { loadStatsWeeks, summarizeWeeks } from './statsData';
-import { formatWeekRange, useSeason } from './season';
+import { SEASONS, formatWeekRange, useSeason } from './season';
 import { useTripleTap } from './useTripleTap';
 import ChugglerHeader from './ChugglerHeader';
 import './BetsPage.css';
@@ -110,7 +110,7 @@ export default function BetsPage() {
     loadStatsWeeks()
       .then((weeks) => {
         if (cancelled) return;
-        const summaries = summarizeWeeks(weeks);
+        const summaries = summarizeWeeks(weeks, SEASONS[year].weekOneStart);
         const next = {};
         for (const [week, summary] of summaries) {
           if (summary.usable) next[week] = summary.lowNames.map((n) => TEAM_ID_BY_NAME.get(n)).filter(Boolean);
@@ -121,7 +121,7 @@ export default function BetsPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [year]);
 
   // Week N is funded by whoever had the lowest score in week N-1. That only
   // counts once week N-1's numbers are final and complete; until then (and for

@@ -81,10 +81,17 @@ export function loadStatsWeeks() {
 // funder from) when its numbers are final and complete:
 //  - a later week's snapshots started after this week's last one (so it is
 //    over, not still being scored), and
-//  - all ten teams have a score, none of them 0 (the scoreboard scraper
-//    sometimes missed a stretch and left zeros).
+//  - the snapshots run to the end of the week (last one within
+//    MAX_GAP_TO_WEEK_END_MS of it). The scraper sometimes stopped early, e.g.
+//    before the Monday night games, and a score from then isn't the final one, and
+//  - all ten teams have a score, none of them 0 (it also left zeros when it
+//    missed a stretch).
+// weekOneStart is the season's first day ('YYYY-MM-DD'); week N ends 7*N days after it.
 // `lowNames` / `highNames` hold every team tied for the extreme.
-export function summarizeWeeks(weeks) {
+const MAX_GAP_TO_WEEK_END_MS = 6 * 3600000;
+
+export function summarizeWeeks(weeks, weekOneStart) {
+  const startMs = Date.parse(`${weekOneStart}T00:00:00Z`);
   const firstTs = new Map();
   const lastTs = new Map();
   for (const { week, matchups } of weeks) {
@@ -105,7 +112,9 @@ export function summarizeWeeks(weeks) {
   for (const { week, matchups } of weeks) {
     const scores = matchups.flatMap((m) => m.teams.map((t) => ({ name: t.name, pts: t.finalPts })));
     const over = firstTs.has(week + 1) && firstTs.get(week + 1) > lastTs.get(week);
-    const usable = over && scores.length === 10 && scores.every((s) => s.pts > 0);
+    const weekEndMs = startMs + week * 7 * 86400000;
+    const reachesEnd = lastTs.get(week) >= weekEndMs - MAX_GAP_TO_WEEK_END_MS;
+    const usable = over && reachesEnd && scores.length === 10 && scores.every((s) => s.pts > 0);
     if (!usable) {
       summaries.set(week, { usable: false, lowNames: [], highNames: [] });
       continue;

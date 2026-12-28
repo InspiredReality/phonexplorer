@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { loadStatsWeeks, summarizeWeeks } from './statsData';
-import { formatWeekRange, useSeason } from './season';
+import { SEASONS, formatWeekRange, useSeason } from './season';
 import ChugglerHeader from './ChugglerHeader';
 import { TEAMS } from './teams';
 import './StatsPage.css';
@@ -241,7 +241,7 @@ export default function StatsPage() {
   const [loadError, setLoadError] = useState(null);
   const [expanded, setExpanded] = useState({});
   const { year } = useSeason();
-  const summaries = useMemo(() => (weeks ? summarizeWeeks(weeks) : null), [weeks]);
+  const summaries = useMemo(() => (weeks ? summarizeWeeks(weeks, SEASONS[year].weekOneStart) : null), [weeks, year]);
 
   useEffect(() => {
     let cancelled = false;
