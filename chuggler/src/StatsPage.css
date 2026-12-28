@@ -163,9 +163,13 @@
 
 .stats-team-dot {
   flex-shrink: 0;
-  width: 10px;
-  height: 10px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
+  object-fit: cover;
+  box-sizing: border-box;
+  border: 2px solid transparent;
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .stats-team-name {
@@ -216,10 +220,17 @@
   vector-effect: non-scaling-stroke;
 }
 
-.stats-hover-dot {
-  stroke: #0a0a0a;
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
+.stats-hover-logo {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  object-fit: cover;
+  box-sizing: border-box;
+  border: 2px solid transparent;
+  background: #0a0a0a;
+  pointer-events: none;
 }
 
 .stats-tooltip {
@@ -251,9 +262,12 @@
 }
 
 .stats-tooltip-dot {
-  width: 8px;
-  height: 8px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
+  object-fit: cover;
+  box-sizing: border-box;
+  border: 2px solid transparent;
   flex-shrink: 0;
 }
 
