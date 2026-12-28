@@ -3,7 +3,8 @@
   min-height: 100vh;
   min-height: 100dvh;
   background: #0a0a0a;
-  padding: 24px 24px 100px;
+  /* Bottom padding clears the fixed bottom nav (and the phone's home bar). */
+  padding: 24px 24px calc(100px + env(safe-area-inset-bottom));
   box-sizing: border-box;
   font-family: sans-serif;
 }
@@ -429,7 +430,7 @@
 
 @media (max-width: 640px) {
   .bets-page {
-    padding: 16px;
+    padding: 16px 16px calc(100px + env(safe-area-inset-bottom));
   }
 
   /* Break "Week N (date range)" onto two lines so the accordion title's
