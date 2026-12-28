@@ -27,3 +27,5 @@ export function orderTeams(teamOrder) {
   }
   return ordered;
 }
+
+export const TEAM_ID_BY_NAME = new Map(TEAMS.map((team) => [team.name, team.id]));
