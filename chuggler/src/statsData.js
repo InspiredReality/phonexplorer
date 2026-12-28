@@ -76,55 +76,65 @@ export function loadStatsWeeks() {
   return cachedPromise;
 }
 
-// Per-week low/high summary, keyed by week number. A week only counts as
-// `usable` (safe to hand out an L / HS badge or to derive the next week's
-// funder from) when its numbers are final and complete:
-//  - a later week's snapshots started after this week's last one (so it is
-//    over, not still being scored), and
-//  - the snapshots run to the end of the week (last one within
-//    MAX_GAP_TO_WEEK_END_MS of it). The scraper sometimes stopped early, e.g.
-//    before the Monday night games, and a score from then isn't the final one, and
-//  - all ten teams have a score, none of them 0 (it also left zeros when it
-//    missed a stretch).
-// weekOneStart is the season's first day ('YYYY-MM-DD'); week N ends 7*N days after it.
-// `lowNames` / `highNames` hold every team tied for the extreme.
-const MAX_GAP_TO_WEEK_END_MS = 6 * 3600000;
+// End-of-week totals, straight from Yahoo. historic_weekly_winners.csv is
+// written by scratch-bets' `python yahoo_weekly.py -f weekly` (columns: Week,
+// Matchup, Team, Score, Projected Score, Win, High Score) and copied into
+// public/data/. The snapshot CSV above is for charting only — its last point
+// for a week can be stale (the scraper has stopped early, or recorded zeros).
+const FINALS_CSV_URL = '/data/historic_weekly_winners.csv';
 
-export function summarizeWeeks(weeks, weekOneStart) {
-  const startMs = Date.parse(`${weekOneStart}T00:00:00Z`);
-  const firstTs = new Map();
-  const lastTs = new Map();
-  for (const { week, matchups } of weeks) {
-    let first = Infinity;
-    let last = -Infinity;
-    for (const matchup of matchups) {
-      for (const team of matchup.teams) {
-        if (!team.points.length) continue;
-        first = Math.min(first, team.points[0].timeMs);
-        last = Math.max(last, team.points[team.points.length - 1].timeMs);
-      }
-    }
-    firstTs.set(week, first);
-    lastTs.set(week, last);
+function parseFinalsCsv(text) {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  // A missing file can come back as the app's index.html; treat it as "no data".
+  if (!lines.length || !lines[0].startsWith('Week,')) return new Map();
+  const header = lines[0].split(',');
+  const col = (name) => header.indexOf(name);
+  const [iWeek, iTeam, iScore] = [col('Week'), col('Team'), col('Score')];
+  if (iWeek < 0 || iTeam < 0 || iScore < 0) return new Map();
+
+  const finals = new Map(); // week -> Map(team name -> final pts)
+  for (const line of lines.slice(1)) {
+    const cells = line.split(',');
+    const week = Number(cells[iWeek]);
+    const score = Number(cells[iScore]);
+    if (!week || Number.isNaN(score)) continue;
+    if (!finals.has(week)) finals.set(week, new Map());
+    finals.get(week).set(canonicalTeamName(cells[iTeam]), score);
   }
+  return finals;
+}
 
+let cachedFinals = null;
+
+// Resolves to Map(week -> Map(team name -> final pts)); empty if the file
+// isn't there yet, so the pages simply fall back to "no final scores".
+export function loadFinalScores() {
+  if (!cachedFinals) {
+    cachedFinals = fetch(FINALS_CSV_URL)
+      .then((res) => (res.ok ? res.text() : ''))
+      .then(parseFinalsCsv)
+      .catch(() => new Map());
+  }
+  return cachedFinals;
+}
+
+// Per-week low/high from final scores, keyed by week number. A week only counts
+// as `usable` once all ten teams have a final score. `lowNames` / `highNames`
+// hold every team tied for the extreme.
+export function summarizeFinals(finals) {
   const summaries = new Map();
-  for (const { week, matchups } of weeks) {
-    const scores = matchups.flatMap((m) => m.teams.map((t) => ({ name: t.name, pts: t.finalPts })));
-    const over = firstTs.has(week + 1) && firstTs.get(week + 1) > lastTs.get(week);
-    const weekEndMs = startMs + week * 7 * 86400000;
-    const reachesEnd = lastTs.get(week) >= weekEndMs - MAX_GAP_TO_WEEK_END_MS;
-    const usable = over && reachesEnd && scores.length === 10 && scores.every((s) => s.pts > 0);
-    if (!usable) {
+  for (const [week, scores] of finals) {
+    if (scores.size !== 10) {
       summaries.set(week, { usable: false, lowNames: [], highNames: [] });
       continue;
     }
-    const low = Math.min(...scores.map((s) => s.pts));
-    const high = Math.max(...scores.map((s) => s.pts));
+    const values = [...scores.values()];
+    const low = Math.min(...values);
+    const high = Math.max(...values);
     summaries.set(week, {
       usable: true,
-      lowNames: scores.filter((s) => s.pts === low).map((s) => s.name),
-      highNames: scores.filter((s) => s.pts === high).map((s) => s.name),
+      lowNames: [...scores].filter(([, pts]) => pts === low).map(([name]) => name),
+      highNames: [...scores].filter(([, pts]) => pts === high).map(([name]) => name),
     });
   }
   return summaries;

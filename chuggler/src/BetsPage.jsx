@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import api from './services/api';
 import { TEAMS, TEAM_ID_BY_NAME, orderTeams } from './teams';
-import { loadStatsWeeks, summarizeWeeks } from './statsData';
-import { SEASONS, formatWeekRange, useSeason } from './season';
+import { loadFinalScores, summarizeFinals } from './statsData';
+import { formatWeekRange, useSeason } from './season';
 import { useTripleTap } from './useTripleTap';
 import ChugglerHeader from './ChugglerHeader';
 import './BetsPage.css';
@@ -100,32 +100,32 @@ export default function BetsPage() {
   const recentRows = useRef(new Set());
   const isTripleTap = useTripleTap();
   const { year } = useSeason();
-  // Scoreboard history, used to work out each week's funder (the previous
+  // Yahoo's end-of-week totals, used to work out each week's funder (the previous
   // week's lowest scorer). Null until it loads, or if it can't be loaded —
   // then the stored funders below are all there is.
   const [lowScoreByWeek, setLowScoreByWeek] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
-    loadStatsWeeks()
-      .then((weeks) => {
+    loadFinalScores()
+      .then((finals) => {
         if (cancelled) return;
-        const summaries = summarizeWeeks(weeks, SEASONS[year].weekOneStart);
+        const summaries = summarizeFinals(finals);
         const next = {};
         for (const [week, summary] of summaries) {
           if (summary.usable) next[week] = summary.lowNames.map((n) => TEAM_ID_BY_NAME.get(n)).filter(Boolean);
         }
         setLowScoreByWeek(next);
       })
-      .catch((err) => console.error('Failed to load scoreboard history for funders', err));
+      .catch((err) => console.error('Failed to load final scores for funders', err));
     return () => {
       cancelled = true;
     };
-  }, [year]);
+  }, []);
 
-  // Week N is funded by whoever had the lowest score in week N-1. That only
-  // counts once week N-1's numbers are final and complete; until then (and for
-  // week 1, which has no previous week) fall back to the funder saved by hand.
+  // Week N is funded by whoever had the lowest final score in week N-1. Until
+  // that week's finals are in (and for week 1, which has no previous week) fall
+  // back to the funder saved by hand.
   const hasAutoFunder = (weekId) => !!lowScoreByWeek?.[weekNumber(weekId) - 1]?.length;
 
   const funderTeamId = (weekId) => {

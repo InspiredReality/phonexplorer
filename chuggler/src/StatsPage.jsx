@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { loadStatsWeeks, summarizeWeeks } from './statsData';
-import { SEASONS, formatWeekRange, useSeason } from './season';
+import { loadFinalScores, loadStatsWeeks, summarizeFinals } from './statsData';
+import { formatWeekRange, useSeason } from './season';
 import ChugglerHeader from './ChugglerHeader';
 import { TEAMS } from './teams';
 import './StatsPage.css';
@@ -194,13 +194,15 @@ function MatchupChart({ teams }) {
   );
 }
 
-function MatchupCard({ matchupIndex, matchup, summary }) {
+function MatchupCard({ matchupIndex, matchup, summary, finalScores }) {
+  // Final Yahoo total when the week is over; otherwise the latest snapshot.
+  const pointsOf = (team) => finalScores?.get(team.name) ?? team.finalPts;
   const [teamA, teamB] = matchup.teams;
   const winner =
     teamA && teamB
-      ? teamA.finalPts === teamB.finalPts
+      ? pointsOf(teamA) === pointsOf(teamB)
         ? null
-        : teamA.finalPts > teamB.finalPts
+        : pointsOf(teamA) > pointsOf(teamB)
           ? teamA.name
           : teamB.name
       : null;
@@ -227,7 +229,7 @@ function MatchupCard({ matchupIndex, matchup, summary }) {
               )}
             </span>
             <span className="stats-team-name">{team.name}</span>
-            <span className="stats-team-points">{team.finalPts.toFixed(1)}</span>
+            <span className="stats-team-points">{pointsOf(team).toFixed(1)}</span>
           </div>
         ))}
       </div>
@@ -241,7 +243,21 @@ export default function StatsPage() {
   const [loadError, setLoadError] = useState(null);
   const [expanded, setExpanded] = useState({});
   const { year } = useSeason();
-  const summaries = useMemo(() => (weeks ? summarizeWeeks(weeks, SEASONS[year].weekOneStart) : null), [weeks, year]);
+  // Yahoo's end-of-week totals (week -> team name -> pts). The chart data
+  // above is snapshots only; the numbers shown per team come from here once a
+  // week is final.
+  const [finals, setFinals] = useState(new Map());
+  const summaries = useMemo(() => summarizeFinals(finals), [finals]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadFinalScores().then((data) => {
+      if (!cancelled) setFinals(data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -286,7 +302,8 @@ export default function StatsPage() {
                   key={matchup.matchupId}
                   matchupIndex={idx}
                   matchup={matchup}
-                  summary={summaries?.get(week)}
+                  summary={summaries.get(week)}
+                  finalScores={finals.get(week)}
                 />
               ))}
             </div>
