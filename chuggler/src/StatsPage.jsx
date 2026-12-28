@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildGameZones, loadFinalScores, loadStatsWeeks, summarizeFinals } from './statsData';
-import { formatWeekRange, useSeason, weekStartMs } from './season';
+import { buildGameZones, loadFinalScores, loadStatsWeeks, summarizeFinals, summarizeSnapshots } from './statsData';
+import { SEASONS, formatWeekRange, useSeason, weekStartMs } from './season';
 import ChugglerHeader from './ChugglerHeader';
 import { TEAMS } from './teams';
 import './StatsPage.css';
@@ -240,7 +240,15 @@ export default function StatsPage() {
   // above is snapshots only; the numbers shown per team come from here once a
   // week is final.
   const [finals, setFinals] = useState(new Map());
-  const summaries = useMemo(() => summarizeFinals(finals), [finals]);
+  // HS / LS come from Yahoo's totals when a week has them, else from the
+  // matchup snapshots (when those cover the whole week).
+  const summaries = useMemo(() => {
+    const fromSnapshots = weeks ? summarizeSnapshots(weeks, SEASONS[year].weekOneStart) : new Map();
+    const fromFinals = summarizeFinals(finals);
+    const merged = new Map(fromSnapshots);
+    for (const [week, summary] of fromFinals) if (summary.usable) merged.set(week, summary);
+    return merged;
+  }, [finals, weeks, year]);
 
   useEffect(() => {
     let cancelled = false;

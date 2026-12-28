@@ -53,12 +53,32 @@ function groupRows(rows) {
     const matchups = matchupIds.map((matchupId) => {
       const byTeam = byMatchup.get(matchupId);
       const teams = [...byTeam.keys()].map((name) => {
-        const points = byTeam.get(name).sort((a, b) => a.timeMs - b.timeMs);
+        const points = removeTransientDips(byTeam.get(name).sort((a, b) => a.timeMs - b.timeMs));
         return { name, points, finalPts: points[points.length - 1]?.fantasyPts ?? 0 };
       });
       return { matchupId, teams };
     });
     return { week, matchups };
+  });
+}
+
+// The scoreboard API occasionally returns one bad reading: every team drops
+// well below its previous score and the very next snapshots are back to where
+// they were (e.g. 2026-09-21 04:13, week 2). A point that is below the running
+// high but gets back to at least that high within a few snapshots is that
+// kind of blip, so it's held at the earlier score. A drop that sticks (a real
+// stat correction) is left alone.
+const GLITCH_LOOKAHEAD = 3;
+
+function removeTransientDips(points) {
+  let high = -Infinity;
+  return points.map((point, i) => {
+    if (point.fantasyPts >= high) {
+      high = point.fantasyPts;
+      return point;
+    }
+    const recovers = points.slice(i + 1, i + 1 + GLITCH_LOOKAHEAD).some((p) => p.fantasyPts >= high);
+    return recovers ? { ...point, fantasyPts: high } : point;
   });
 }
 
@@ -199,4 +219,47 @@ export function buildGameZones(teams) {
     carried = zone.events.length ? zone.events[zone.events.length - 1].pts : zone.startPts;
   }
   return zones;
+}
+
+// Fallback HS / LS from the matchup snapshots, for weeks with no Yahoo totals
+// yet. Only weeks the snapshots cover end to end count: a later week's
+// snapshots began after this one's last, the last snapshot is within
+// MAX_GAP_TO_WEEK_END_MS of the week's end (the scraper sometimes stopped
+// early, and a mid-week score is not the final one), all ten teams have a score
+// and none is 0. Never used for funders — those need real finals.
+const MAX_GAP_TO_WEEK_END_MS = 6 * 3600000;
+
+export function summarizeSnapshots(weeks, weekOneStart) {
+  const startMs = Date.parse(`${weekOneStart}T00:00:00Z`);
+  const firstTs = new Map();
+  const lastTs = new Map();
+  for (const { week, matchups } of weeks) {
+    let first = Infinity;
+    let last = -Infinity;
+    for (const matchup of matchups) {
+      for (const team of matchup.teams) {
+        if (!team.points.length) continue;
+        first = Math.min(first, team.points[0].timeMs);
+        last = Math.max(last, team.points[team.points.length - 1].timeMs);
+      }
+    }
+    firstTs.set(week, first);
+    lastTs.set(week, last);
+  }
+
+  const summaries = new Map();
+  for (const { week, matchups } of weeks) {
+    const scores = matchups.flatMap((m) => m.teams.map((t) => ({ name: t.name, pts: t.finalPts })));
+    const over = firstTs.has(week + 1) && firstTs.get(week + 1) > lastTs.get(week);
+    const reachesEnd = lastTs.get(week) >= startMs + week * 7 * 86400000 - MAX_GAP_TO_WEEK_END_MS;
+    if (!(over && reachesEnd && scores.length === 10 && scores.every((s) => s.pts > 0))) continue;
+    const low = Math.min(...scores.map((s) => s.pts));
+    const high = Math.max(...scores.map((s) => s.pts));
+    summaries.set(week, {
+      usable: true,
+      lowNames: scores.filter((s) => s.pts === low).map((s) => s.name),
+      highNames: scores.filter((s) => s.pts === high).map((s) => s.name),
+    });
+  }
+  return summaries;
 }

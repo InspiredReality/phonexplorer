@@ -167,7 +167,7 @@
   flex-shrink: 0;
   display: inline-flex;
   gap: 3px;
-  min-width: 26px;
+  min-width: 34px;
 }
 
 .stats-badge {
