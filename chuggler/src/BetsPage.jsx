@@ -1,31 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import api from './services/api';
-import { useBasePath } from './basePath';
-import { TEAMS, orderTeams } from './teams';
+import { TEAMS, TEAM_ID_BY_NAME, orderTeams } from './teams';
+import { loadStatsWeeks, summarizeWeeks } from './statsData';
+import { formatWeekRange, useSeason } from './season';
+import { useTripleTap } from './useTripleTap';
+import ChugglerHeader from './ChugglerHeader';
 import './BetsPage.css';
 
-const TRIPLE_TAP_MS = 600;
-
-const WEEK_COUNT = 15;
+// Matches the backend's WEEK_COUNT (bets.py) so the later weeks can show up.
+const WEEK_COUNT = 18;
 const STORAGE_KEY = 'phonexplorer-bets-tracker-v2';
 const SAVE_DEBOUNCE_MS = 500;
 
 const WEEKS = Array.from({ length: WEEK_COUNT }, (_, i) => `week${i + 1}`);
-
-// Week 1 runs Sep 8-14; every later week just shifts by 7 days from there.
-const WEEK1_START_UTC = Date.UTC(2025, 8, 8);
-
-function formatWeekRange(weekNum) {
-  const start = new Date(WEEK1_START_UTC + (weekNum - 1) * 7 * 86400000);
-  const end = new Date(start.getTime() + 6 * 86400000);
-  const startMonth = start.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-  const endMonth = end.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-  const startDay = start.getUTCDate();
-  const endDay = end.getUTCDate();
-  return startMonth === endMonth
-    ? `${startMonth} ${startDay} - ${endDay}`
-    : `${startMonth} ${startDay} - ${endMonth} ${endDay}`;
-}
 
 const STATUS_CYCLE = ['pending', 'won', 'loss'];
 const STATUS_CONFIG = {
@@ -111,19 +98,40 @@ export default function BetsPage() {
   const [sort, setSort] = useState({ key: null, dir: null });
   const pickSaveTimers = useRef({});
   const recentRows = useRef(new Set());
-  const tapState = useRef({});
-  const basePath = useBasePath();
+  const isTripleTap = useTripleTap();
+  const { year } = useSeason();
+  // Scoreboard history, used to work out each week's funder (the previous
+  // week's lowest scorer). Null until it loads, or if it can't be loaded —
+  // then the stored funders below are all there is.
+  const [lowScoreByWeek, setLowScoreByWeek] = useState(null);
 
-  // True on the third tap of the same target within TRIPLE_TAP_MS of each
-  // other. Counted by hand because mobile Safari doesn't report a running
-  // click-count in event.detail for taps (it works in the installed app and
-  // desktop browsers, which is why it only broke in a regular mobile tab).
-  const isTripleTap = (key) => {
-    const now = Date.now();
-    const prev = tapState.current[key];
-    const count = prev && now - prev.last <= TRIPLE_TAP_MS ? prev.count + 1 : 1;
-    tapState.current[key] = count >= 3 ? undefined : { count, last: now };
-    return count >= 3;
+  useEffect(() => {
+    let cancelled = false;
+    loadStatsWeeks()
+      .then((weeks) => {
+        if (cancelled) return;
+        const summaries = summarizeWeeks(weeks);
+        const next = {};
+        for (const [week, summary] of summaries) {
+          if (summary.usable) next[week] = summary.lowNames.map((n) => TEAM_ID_BY_NAME.get(n)).filter(Boolean);
+        }
+        setLowScoreByWeek(next);
+      })
+      .catch((err) => console.error('Failed to load scoreboard history for funders', err));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Week N is funded by whoever had the lowest score in week N-1. That only
+  // counts once week N-1's numbers are final and complete; until then (and for
+  // week 1, which has no previous week) fall back to the funder saved by hand.
+  const hasAutoFunder = (weekId) => !!lowScoreByWeek?.[weekNumber(weekId) - 1]?.length;
+
+  const funderTeamId = (weekId) => {
+    const lows = lowScoreByWeek?.[weekNumber(weekId) - 1];
+    if (!lows?.length) return funders[weekId] ?? null;
+    return lows.includes(funders[weekId]) ? funders[weekId] : lows[0];
   };
 
   // Every row's icon strip scrolls independently by default; mirror the
@@ -225,9 +233,10 @@ export default function BetsPage() {
 
   // Triple-clicking a team's icon in a week's picks table marks them as the
   // funder for that week's parlay; triple-clicking the current funder again
-  // clears it.
+  // clears it. Only for weeks whose funder can't be worked out from the
+  // previous week's scores.
   const handleFunderClick = (weekId, teamId) => () => {
-    if (!isTripleTap(`funder:${weekId}:${teamId}`) || locks[weekId]) return;
+    if (!isTripleTap(`funder:${weekId}:${teamId}`) || locks[weekId] || hasAutoFunder(weekId)) return;
     const nextTeamId = funders[weekId] === teamId ? null : teamId;
     setFunders((prev) => ({ ...prev, [weekId]: nextTeamId }));
     saveFunderToBackend(weekId, nextTeamId).catch((err) =>
@@ -307,15 +316,7 @@ export default function BetsPage() {
 
   return (
     <div className="bets-page">
-      <h1
-        className="bets-heading"
-        onClick={() => {
-          // Hidden shortcut to the admin page: triple-click the title.
-          if (isTripleTap('title')) window.location.assign(`${basePath}/cheify`);
-        }}
-      >
-        Chuggler Bets
-      </h1>
+      <ChugglerHeader />
       {loadError && <p className="bets-load-error">{loadError}</p>}
 
       <h2 className="bets-section-heading">Parlay Picks</h2>
@@ -325,14 +326,14 @@ export default function BetsPage() {
           .reverse() // most recent week on top
           .map(({ weekId, weekIdx }) => {
           const locked = !!locks[weekId];
-          const funder = TEAMS.find((team) => team.id === funders[weekId]);
+          const funder = TEAMS.find((team) => team.id === funderTeamId(weekId));
           return (
             <WeekAccordion
               key={weekId}
               label={
                 <>
                   <span className="bets-week-label-main">Week {weekIdx + 1}</span>
-                  <span className="bets-week-label-dates">({formatWeekRange(weekIdx + 1)})</span>
+                  <span className="bets-week-label-dates">({formatWeekRange(weekIdx + 1, year)})</span>
                 </>
               }
               meta={
@@ -377,7 +378,7 @@ export default function BetsPage() {
                             loading="lazy"
                             onClick={handleFunderClick(weekId, team.id)}
                             title={
-                              locked
+                              locked || hasAutoFunder(weekId)
                                 ? undefined
                                 : '3x to set Low Score'
                             }

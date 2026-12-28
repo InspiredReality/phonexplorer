@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { loadStatsWeeks } from './statsData';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { loadStatsWeeks, summarizeWeeks } from './statsData';
+import { formatWeekRange, useSeason } from './season';
+import ChugglerHeader from './ChugglerHeader';
 import { TEAMS } from './teams';
 import './StatsPage.css';
 
@@ -19,19 +21,10 @@ function TeamLogo({ name, color, className, style }) {
 }
 
 const CHART_WIDTH = 600;
-const CHART_HEIGHT = 170;
-const PAD = { top: 10, right: 10, bottom: 22, left: 34 };
-
-function formatWeekRange(weekNum) {
-  // Mirrors BetsPage's own week numbering (Week 1 = Sep 8–14, 2025).
-  const start = new Date(Date.UTC(2025, 8, 8) + (weekNum - 1) * 7 * 86400000);
-  const end = new Date(start.getTime() + 6 * 86400000);
-  const startMonth = start.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-  const endMonth = end.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-  return startMonth === endMonth
-    ? `${startMonth} ${start.getUTCDate()} - ${end.getUTCDate()}`
-    : `${startMonth} ${start.getUTCDate()} - ${endMonth} ${end.getUTCDate()}`;
-}
+const CHART_HEIGHT = 220;
+// Axis labels live in HTML around the plot (so they can be large and aren't
+// squashed by the stretched SVG); the SVG itself is just the plot area.
+const PAD = { top: 8, right: 0, bottom: 8, left: 0 };
 
 function formatAxisDate(timeMs) {
   return new Date(timeMs).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' });
@@ -107,6 +100,7 @@ function MatchupChart({ teams }) {
 
   return (
     <div className="stats-chart-wrap">
+      <div className="stats-plot">
       <svg
         ref={svgRef}
         className="stats-chart-svg"
@@ -127,18 +121,6 @@ function MatchupChart({ teams }) {
             y2={yScale(v)}
           />
         ))}
-        {yTicks.map((v, i) => (
-          <text key={i} className="stats-axis-label" x={PAD.left - 6} y={yScale(v)} textAnchor="end" dy="0.32em">
-            {Math.round(v)}
-          </text>
-        ))}
-        <text className="stats-axis-label" x={PAD.left} y={CHART_HEIGHT - 6} textAnchor="start">
-          {formatAxisDate(xMin)}
-        </text>
-        <text className="stats-axis-label" x={CHART_WIDTH - PAD.right} y={CHART_HEIGHT - 6} textAnchor="end">
-          {formatAxisDate(xMax)}
-        </text>
-
         {teams.map((team, i) => {
           const path = team.points.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${xScale(p.timeMs)},${yScale(p.fantasyPts)}`).join(' ');
           return <path key={team.name} d={path} className="stats-series-line" style={{ stroke: SERIES_COLORS[i] }} />;
@@ -156,6 +138,14 @@ function MatchupChart({ teams }) {
           </>
         )}
       </svg>
+
+      {yTicks.map((v, i) => (
+        <span key={i} className="stats-axis-y" style={{ top: `${(yScale(v) / CHART_HEIGHT) * 100}%` }}>
+          {Math.round(v)}
+        </span>
+      ))}
+      <span className="stats-axis-x stats-axis-x-start">{formatAxisDate(xMin)}</span>
+      <span className="stats-axis-x stats-axis-x-end">{formatAxisDate(xMax)}</span>
 
       {hoverMs != null &&
         teams.map((team, i) => {
@@ -180,7 +170,11 @@ function MatchupChart({ teams }) {
       {hoverMs != null && (
         <div
           className="stats-tooltip"
-          style={{ left: `${((xScale(hoverMs) - PAD.left) / plotWidth) * 100}%` }}
+          style={{
+            left: `${(xScale(hoverMs) / CHART_WIDTH) * 100}%`,
+            // Flip to the left of the crosshair on the right half so it isn't clipped.
+            transform: xScale(hoverMs) > CHART_WIDTH / 2 ? 'translateX(calc(-100% - 8px))' : 'translateX(8px)',
+          }}
         >
           <div className="stats-tooltip-time">{formatTooltipTime(hoverMs)}</div>
           {teams.map((team, i) => {
@@ -195,11 +189,12 @@ function MatchupChart({ teams }) {
           })}
         </div>
       )}
+      </div>
     </div>
   );
 }
 
-function MatchupCard({ matchupIndex, matchup }) {
+function MatchupCard({ matchupIndex, matchup, summary }) {
   const [teamA, teamB] = matchup.teams;
   const winner =
     teamA && teamB
@@ -219,6 +214,18 @@ function MatchupCard({ matchupIndex, matchup }) {
         {matchup.teams.map((team, i) => (
           <div key={team.name} className={`stats-team-score${team.name === winner ? ' stats-team-score-winner' : ''}`}>
             <TeamLogo name={team.name} color={SERIES_COLORS[i]} className="stats-team-dot" />
+            <span className="stats-badge-slot">
+              {summary?.highNames.includes(team.name) && (
+                <span className="stats-badge stats-badge-high" title="Highest score of the week">
+                  HS
+                </span>
+              )}
+              {summary?.lowNames.includes(team.name) && (
+                <span className="stats-badge stats-badge-low" title="Lowest score of the week">
+                  L
+                </span>
+              )}
+            </span>
             <span className="stats-team-name">{team.name}</span>
             <span className="stats-team-points">{team.finalPts.toFixed(1)}</span>
           </div>
@@ -233,6 +240,8 @@ export default function StatsPage() {
   const [weeks, setWeeks] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [expanded, setExpanded] = useState({});
+  const { year } = useSeason();
+  const summaries = useMemo(() => (weeks ? summarizeWeeks(weeks) : null), [weeks]);
 
   useEffect(() => {
     let cancelled = false;
@@ -253,7 +262,7 @@ export default function StatsPage() {
 
   return (
     <div className="stats-page">
-      <h1 className="stats-heading">Chuggler Stats</h1>
+      <ChugglerHeader />
       {loadError && <p className="stats-load-error">{loadError}</p>}
       {!weeks && !loadError && <p className="stats-status-text">Loading matchup history…</p>}
 
@@ -264,7 +273,7 @@ export default function StatsPage() {
             label={
               <>
                 <span className="stats-week-label-main">Week {week}</span>
-                <span className="stats-week-label-dates">({formatWeekRange(week)})</span>
+                <span className="stats-week-label-dates">({formatWeekRange(week, year)})</span>
               </>
             }
             meta={<span className="stats-matchup-count">{matchups.length} matchups</span>}
@@ -273,7 +282,12 @@ export default function StatsPage() {
           >
             <div className="stats-matchup-list">
               {matchups.map((matchup, idx) => (
-                <MatchupCard key={matchup.matchupId} matchupIndex={idx} matchup={matchup} />
+                <MatchupCard
+                  key={matchup.matchupId}
+                  matchupIndex={idx}
+                  matchup={matchup}
+                  summary={summaries?.get(week)}
+                />
               ))}
             </div>
           </WeekAccordion>

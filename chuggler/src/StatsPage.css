@@ -8,15 +8,6 @@
   font-family: sans-serif;
 }
 
-.stats-heading {
-  color: #ffffff;
-  font-size: 1.4rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  text-align: center;
-  margin: 16px 0 24px;
-}
-
 .stats-load-error,
 .stats-status-text {
   max-width: 960px;
@@ -172,6 +163,34 @@
   background: rgba(255, 255, 255, 0.06);
 }
 
+.stats-badge-slot {
+  flex-shrink: 0;
+  display: inline-flex;
+  gap: 3px;
+  min-width: 26px;
+}
+
+.stats-badge {
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.04em;
+}
+
+.stats-badge-high {
+  background: rgba(250, 204, 21, 0.18);
+  border: 1px solid rgba(250, 204, 21, 0.6);
+  color: #facc15;
+}
+
+.stats-badge-low {
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(239, 68, 68, 0.6);
+  color: #f87171;
+}
+
 .stats-team-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -185,7 +204,40 @@
 }
 
 .stats-chart-wrap {
+  /* Gutters for the axis labels that sit outside the plot. */
+  padding: 14px 14px 36px 52px;
+}
+
+.stats-plot {
   position: relative;
+}
+
+.stats-axis-y,
+.stats-axis-x {
+  position: absolute;
+  color: #9c9c9c;
+  font-size: 20px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.stats-axis-y {
+  right: calc(100% + 6px);
+  transform: translateY(-50%);
+}
+
+.stats-axis-x {
+  top: calc(100% + 8px);
+  white-space: nowrap;
+}
+
+.stats-axis-x-start {
+  left: 0;
+}
+
+.stats-axis-x-end {
+  right: 0;
 }
 
 .stats-chart-svg {
@@ -201,10 +253,6 @@
   vector-effect: non-scaling-stroke;
 }
 
-.stats-axis-label {
-  fill: #9c9c9c;
-  font-size: 9px;
-}
 
 .stats-series-line {
   fill: none;
@@ -275,4 +323,10 @@
   margin-left: auto;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .stats-page {
+    padding: 16px 16px calc(100px + env(safe-area-inset-bottom));
+  }
 }
