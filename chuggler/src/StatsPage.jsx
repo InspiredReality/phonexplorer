@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildGameZones, loadFinalScores, loadStatsWeeks, summarizeFinals } from './statsData';
-import { formatWeekRange, useSeason } from './season';
+import { formatWeekRange, useSeason, weekStartMs } from './season';
 import ChugglerHeader from './ChugglerHeader';
 import { TEAMS } from './teams';
 import './StatsPage.css';
@@ -257,8 +257,11 @@ export default function StatsPage() {
     loadStatsWeeks()
       .then((data) => {
         if (cancelled) return;
-        setWeeks(data);
-        if (data.length) setExpanded({ [data[0].week]: true });
+        // Never show a week that hasn't started yet, whatever the data file
+        // holds (it once had a stray test pull for week 17 from September).
+        const started = data.filter((w) => weekStartMs(w.week, year) <= Date.now());
+        setWeeks(started);
+        if (started.length) setExpanded({ [started[0].week]: true });
       })
       .catch((err) => {
         console.error('Failed to load stats data', err);
@@ -267,7 +270,7 @@ export default function StatsPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [year]);
 
   return (
     <div className="stats-page">

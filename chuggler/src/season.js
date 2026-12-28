@@ -11,6 +11,14 @@ export const SEASON_YEARS = Object.keys(SEASONS).map(Number).sort((a, b) => b - 
 const DEFAULT_YEAR = SEASON_YEARS[0];
 const STORAGE_KEY = 'chuggler-season-year';
 
+// First moment a week counts as started (week 1 begins on the season's start
+// date; every later week is 7 days after). Half a day of slack so it appears
+// Tuesday morning in US timezones, not Monday evening.
+export function weekStartMs(weekNum, year) {
+  const [y, m, d] = SEASONS[year].weekOneStart.split('-').map(Number);
+  return Date.UTC(y, m - 1, d) + (weekNum - 1) * 7 * 86400000 + 12 * 3600000;
+}
+
 export function formatWeekRange(weekNum, year) {
   const [y, m, d] = SEASONS[year].weekOneStart.split('-').map(Number);
   const start = new Date(Date.UTC(y, m - 1, d) + (weekNum - 1) * 7 * 86400000);
